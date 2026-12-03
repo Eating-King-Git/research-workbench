@@ -4,20 +4,26 @@ import argparse, hashlib, json, os, shutil, struct, subprocess, sys, sysconfig, 
 
 ROOT = Path(__file__).resolve().parent
 PYTHON = ROOT / '.venv/Scripts/python.exe'
+sys.path.insert(0, str(ROOT / 'tools'))
+import space
 
 def run(args):
     subprocess.run([str(x) for x in args], check=True, cwd=ROOT)
 
 def prepare_site():
-    site = ROOT / 'site'
-    if not site.exists():
-        shutil.copytree(ROOT / 'examples/site', site)
-    # Never merge example files into an existing user's directory.
+    cfg = space.config()
+    site = space.site_path(cfg)
+    if not site.exists() or not (site / space.MARKER).exists():
+        run([PYTHON, ROOT / 'tools/workbench.py', 'init', '--site', site, '--mode', cfg['mode'], '--port', cfg['port']])
     return site
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('action', choices=['install', 'start', 'stop'])
+    parser.add_argument('--site', help='新资料库目录；已有新版资料库可直接接入')
+    parser.add_argument('--mode', choices=['blank', 'demo'])
+    parser.add_argument('--port', type=int)
+    parser.add_argument('--interactive', action='store_true')
     args = parser.parse_args()
     if (sys.platform != 'win32' or sys.version_info[:2] != (3, 13)
             or struct.calcsize('P') != 8 or sysconfig.get_config_var('Py_GIL_DISABLED')):
@@ -35,19 +41,32 @@ def main():
              '--require-hashes', '--find-links', ROOT / 'wheels', '-r', ROOT / 'program/requirements.lock.txt'])
         run([PYTHON, '-m', 'pip', 'check'])
         run([PYTHON, ROOT / 'tools/build_snapshot.py'])
+        if args.interactive and not os.environ.get('WORKBENCH_NO_PAUSE') and not (ROOT/'workbench.json').exists():
+            run([PYTHON, ROOT/'tools/setup_workspace.py'])
+        if args.site or args.mode or args.port:
+            cfg = space.config()
+            run([PYTHON, ROOT/'tools/workbench.py', 'init', '--site', args.site or cfg['site'],
+                 '--mode', args.mode or cfg['mode'], '--port', args.port or cfg['port']])
         prepare_site()
         print('Offline installation complete. Run the start script.')
         return
     if not PYTHON.exists():
         raise RuntimeError('Run the first-install script before starting.')
-    port = int(os.environ.get('WORKBENCH_PORT', '8767'))
+    port = args.port or int(os.environ.get('WORKBENCH_PORT', str(space.config()['port'])))
     if not 1024 <= port <= 65535:
         raise ValueError('WORKBENCH_PORT must be between 1024 and 65535.')
-    site = prepare_site()
+    site = space.site_path()
+    if args.action == 'start': site = prepare_site()
+    endpoint = site / '07_个人记录/.runtime/endpoint.json'
+    if args.action == 'stop' and endpoint.exists() and not args.port and not os.environ.get('WORKBENCH_PORT'):
+        port = space.read(endpoint)['port']
     command = [PYTHON, ROOT / 'program/launcher.py', '--root', site, '--port', str(port)]
     if args.action == 'stop':
         command.append('--stop')
     run(command)
+    if args.action == 'start':
+        endpoint.parent.mkdir(parents=True, exist_ok=True)
+        endpoint.write_text(json.dumps({'port':port}), encoding='utf-8')
     if args.action == 'start' and not os.environ.get('WORKBENCH_NO_BROWSER'):
         webbrowser.open(f'http://127.0.0.1:{port}/app/')
 

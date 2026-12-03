@@ -75,7 +75,7 @@ def create_app(site_root,data_root=None,test_mode=False):
     def bootstrap():
         catalog.ensure()
         records=store.all()
-        return {'token':token,'version':VERSION,'test_mode':test_mode,'papers':catalog.all_papers(),'state':catalog.state,'activities':catalog.activities,'directions':list(catalog.directions.values()),'indexed_at':catalog.indexed_at,'document_count':len(catalog.docs),'records':records,'docs':[{k:d[k] for k in ['id','title','path','status','kind','updated','paper_id']} for d in catalog.docs.values()]}
+        return {'token':token,'version':VERSION,'test_mode':test_mode,'papers':catalog.all_papers(),'state':catalog.state,'activities':catalog.activities,'directions':list(catalog.directions.values()),'indexed_at':catalog.indexed_at,'document_count':len(catalog.docs),'records':records,'research':catalog.research(),'docs':[{k:d[k] for k in ['id','title','path','status','kind','updated','paper_id']} for d in catalog.docs.values()]}
 
     @app.get('/api/docs/{key}')
     def get_doc(key):
@@ -100,11 +100,16 @@ def create_app(site_root,data_root=None,test_mode=False):
 
     @app.put('/api/records/{kind}/{key}')
     async def put_record(kind,key,request:Request):
-        if kind not in ['reading','task','settings']: raise ValueError('此类型不支持直接编辑')
+        if kind not in ['reading','task','settings','project']: raise ValueError('此类型不支持直接编辑')
         if kind=='reading' and key not in {p['id'] for p in catalog.all_papers()}: raise ValueError('论文不存在，不能写入阅读记录')
         if kind in ['task','settings'] and key!='main': raise ValueError('记录编号无效')
         body=await request.json()
         if not isinstance(body,dict): raise ValueError('请求格式错误')
+        if kind=='project':
+            from research import validate_project_refs
+            validate(kind,body.get('data'))
+            catalog.ensure()
+            validate_project_refs(body['data'],catalog)
         return store.save(kind,key,body.get('data'),body.get('expected_revision'),body.get('expected_hash',''))
 
     @app.post('/api/papers')

@@ -1,0 +1,92 @@
+import contextlib, hashlib, io, json, sys, tempfile, unittest, zipfile
+from pathlib import Path
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'tools'))
+import space, record, workbench
+
+
+class PortableTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.base=Path(self.tmp.name);self.site=self.base/'空白 space'
+        space.initialize(self.site,'blank')
+
+    def publish(self, text, *, process=False, expected=None):
+        body=self.base/'body.md';body.write_text(text,encoding='utf-8')
+        data={'topic_id':'comparison','title':'方法比较','body':body.name,
+              'target':'01_工作接续/过程记录_comparison.md' if process else '02_个人科研梳理/比较.md',
+              'sources':['虚构测试'],'expected_sha256':expected}
+        manifest=self.base/'manifest.json';space.put(manifest,data)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code=record.run(['--site',str(self.site),'--input',str(manifest)]+(['--process'] if process else []))
+        self.assertEqual(code,0,out.getvalue());return json.loads(out.getvalue())
+
+    def test_blank_demo_and_repeat_init_preserve_user_content(self):
+        self.assertEqual(space.read(self.site/'05_文献阅读/文献元数据.json'),[])
+        demo=self.base/'demo';space.initialize(demo,'demo')
+        self.assertEqual(len(space.read(demo/'topics.json')['topics']),1)
+        self.assertEqual(len(space.read(demo/'05_文献阅读/文献元数据.json')),1)
+        (demo/'用户.txt').write_text('keep',encoding='utf-8')
+        before=space.inventory(demo);space.initialize(demo,'blank')
+        self.assertEqual(before,space.inventory(demo))
+
+    def test_failed_init_does_not_leave_partial_library(self):
+        target=self.base/'failed'
+        with patch.object(space,'sync',side_effect=OSError('disk')):
+            with self.assertRaises(OSError):space.initialize(target)
+        self.assertFalse(target.exists())
+
+    def test_existing_unrecognized_directory_refused(self):
+        old=self.base/'old';old.mkdir();(old/'mine.txt').write_text('private')
+        with self.assertRaises(ValueError):space.initialize(old,'demo')
+        self.assertEqual(list(old.iterdir()),[old/'mine.txt'])
+
+    def test_topic_process_and_configured_link(self):
+        with patch.object(space,'config',return_value={'port':19876}):
+            result=self.publish('# 问题\n\n需要保持输入一致。')
+        self.assertTrue(result['url'].startswith('http://127.0.0.1:19876/'))
+        before=(self.site/'topics.json').read_bytes()
+        self.publish('# 中间问题\n\n尚未形成结论。',process=True)
+        self.assertEqual(before,(self.site/'topics.json').read_bytes())
+        recent=(self.site/'recent.html').read_text(encoding='utf-8')
+        self.assertIn('过程记录',recent);self.assertIn('comparison',recent)
+        before_body=(self.site/'02_个人科研梳理/比较.md').read_bytes()
+        self.publish('# 问题\n\n加入新的依据。',expected=hashlib.sha256(before_body).hexdigest())
+        self.assertTrue(any(p.read_bytes()==before_body for p in (self.site/'.publish/history/comparison').glob('*.md')))
+
+    def test_complete_backup_restore_and_bad_checksum(self):
+        self.publish('# 问题\n\n明确依据。')
+        attachment=self.site/'04_材料索引/附件/data.bin';attachment.parent.mkdir();attachment.write_bytes(bytes(range(255)))
+        space.put(self.site/'07_个人记录/private.json',{'note':'私人记录测试'})
+        archive=self.base/'full.zip';space.backup(self.site,archive)
+        dest=self.base/'restored';space.restore(archive,dest)
+        self.assertEqual(space.inventory(self.site),space.inventory(dest))
+        with self.assertRaises(ValueError):space.restore(archive,dest)
+        corrupt=self.base/'bad.zip'
+        with zipfile.ZipFile(archive) as src,zipfile.ZipFile(corrupt,'w') as dst:
+            for name in src.namelist():dst.writestr(name,b'broken' if name.endswith('data.bin') else src.read(name))
+        with self.assertRaises(ValueError):space.restore(corrupt,self.base/'bad-target')
+        self.assertFalse((self.base/'bad-target').exists())
+
+    def test_link_conflict_preserves_mapping(self):
+        self.publish('# 问题\n\n确定问题。')
+        path=self.site/'02_个人科研梳理/材料.md';path.write_text('# 资料',encoding='utf-8')
+        mapping=self.site/'01_工作接续/研究关联.json';raw=mapping.read_bytes()
+        with self.assertRaises(ValueError):workbench.link(self.site,path.relative_to(self.site).as_posix(),'comparison','bad')
+        self.assertEqual(raw,mapping.read_bytes())
+        workbench.link(self.site,path.relative_to(self.site).as_posix(),'comparison',hashlib.sha256(raw).hexdigest())
+        self.assertEqual(space.read(mapping)['documents'][0]['topic_ids'],['comparison'])
+
+    def test_personalized_skill_and_no_overwrite(self):
+        profile=self.base/'profile.json';space.put(profile,{'save_policy':'用户明确要求才保存','writing_style':'简短说明依据'})
+        dest=self.base/'my-flow';workbench.skill_export(dest,'my-flow',profile)
+        self.assertIn('name: my-flow',(dest/'SKILL.md').read_text(encoding='utf-8'))
+        self.assertEqual(space.read(dest/'profile.json')['save_policy'],'用户明确要求才保存')
+        self.assertTrue((dest/'references/operations.md').is_file())
+        before=space.inventory(dest)
+        with self.assertRaises(ValueError):workbench.skill_export(dest)
+        self.assertEqual(before,space.inventory(dest))
+
+
+if __name__=='__main__':unittest.main()

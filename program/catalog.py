@@ -32,12 +32,20 @@ class Catalog:
             paths.extend((self.root/folder).glob('*.md'))
         paths.extend((self.root/SURVEY).glob('*.md'))
         paths.extend((self.root/'05_文献阅读').glob('*.md'))
-        return sorted(paths)
+        source=self.meta_path if self.meta_path.exists() else self.fallback
+        for paper in json.loads(source.read_text(encoding='utf-8')):
+            raw=paper.get('card_path')
+            if not raw:continue
+            card=(self.root/raw).with_suffix('.md').resolve()
+            if card.is_relative_to(self.root) and card.is_file() and not any(p.startswith(('.', '07_')) for p in card.relative_to(self.root).parts):
+                paths.append(card)
+        return sorted(set(paths))
 
     def ensure(self,force=False):
         if not force and time.monotonic()-self.last_check<2: return
         self.last_check=time.monotonic()
         paths=self.source_paths()+[self.meta_path if self.meta_path.exists() else self.fallback,self.root/'01_工作接续/当前状态.json',self.root/'01_工作接续/实验索引.json']
+        paths += [p for p in [self.root/'topics.json',self.root/'process.json',self.root/'documents.json',self.root/'01_工作接续/研究关联.json'] if p.exists()]
         sig=tuple((str(p),p.stat().st_mtime_ns,p.stat().st_size) for p in paths)
         if force or sig!=self.signature:
             self.reload(); self.signature=sig
@@ -93,12 +101,15 @@ class Catalog:
         self.state=json.loads((self.root/'01_工作接续/当前状态.json').read_text(encoding='utf-8'))
         self.activities=json.loads((self.root/'01_工作接续/实验索引.json').read_text(encoding='utf-8'))
         self.docs={}; self.chunks=[]
+        document_index=self.root/'documents.json'
+        registered_documents={d.get('target') for d in json.loads(document_index.read_text(encoding='utf-8')).get('topics',[])} if document_index.exists() else set()
         paper_by_path={Path(p['card_path']).with_suffix('.md').as_posix():p for p in self.papers}
         for path in self.source_paths():
             rel=path.relative_to(self.root).as_posix()
             text,html,headings,chunks=self.render(path)
             key='doc-'+hashlib.sha256(rel.encode()).hexdigest()[:16]
             status,kind=self.status_for(rel)
+            if rel in registered_documents: status,kind='持续维护','项目与独立文档'
             paper=paper_by_path.get(rel)
             title=headings[0]['text'] if headings else path.stem
             updated=time.strftime('%Y-%m-%d',time.localtime(path.stat().st_mtime))
@@ -130,6 +141,9 @@ class Catalog:
         else:
             chunks=self.chunks.copy()
             for r in self.store.all():
+                if r['kind']=='project':
+                    d=r['data']
+                    chunks.append({'id':None,'paper_id':None,'url':'#/project/'+r['id'],'title':d['title'],'heading':'项目方案与进展','text':'\n'.join(d.get(k,'') for k in ['goal','requirements','plan','progress','decisions','deliverables','next_step']),'anchor':'','status':d.get('status','待明确'),'kind':'项目','updated':r['updated_at'][:10]})
                 if r['kind']=='annotation' and not r['data'].get('archived'):
                     d=r['data'];doc=self.docs.get(d['doc_id'])
                     chunks.append({'id':d['doc_id'],'paper_id':d.get('paper_id'),'url':'#/doc/'+d['doc_id']+'?annotation='+r['id'],'title':d['doc_title']+' · 原文批注','heading':d.get('section_title','原文批注'),'text':'\n'.join(d.get(k,'') for k in ['quote','question','answer','understanding']),'anchor':'','status':d['status'],'kind':'原文批注','updated':r['updated_at'][:10]})
@@ -158,4 +172,8 @@ class Catalog:
         return {'results':candidates[:80],'total':total,'indexed_at':self.indexed_at}
 
     def snapshot(self):
-        return {'papers':self.papers,'state':self.state,'activities':self.activities,'docs':self.docs,'chunks':self.chunks,'indexed_at':self.indexed_at,'directions':list(self.directions.values())}
+        return {'papers':self.papers,'state':self.state,'activities':self.activities,'docs':self.docs,'chunks':self.chunks,'indexed_at':self.indexed_at,'directions':list(self.directions.values()),'research':self.research()}
+
+    def research(self):
+        from research import build_research
+        return build_research(self)

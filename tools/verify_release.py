@@ -1,7 +1,7 @@
 """Exercise the actual ZIP, with fresh environments and a separate empty record store."""
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
-import argparse, hashlib, http.client, json, os, socket, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
+import argparse, contextlib, hashlib, http.client, json, os, socket, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
 def free_port():
     with socket.socket() as s:
@@ -37,7 +37,25 @@ def wait_stopped(port):
         time.sleep(.15)
     raise AssertionError('Service failed to stop')
 
-def verify(archive):
+def cli(root, *args, success=True):
+    result=subprocess.run([str(root/'.venv/Scripts/python.exe'),str(root/'tools/workbench.py'),*map(str,args)],
+                          env={**os.environ,'PYTHONUTF8':'1'},capture_output=True,text=True,encoding='utf-8',timeout=90)
+    if success and result.returncode:raise AssertionError(result.stdout+result.stderr)
+    if not success:
+        assert result.returncode!=0
+        return result
+    return json.loads(result.stdout)
+
+
+def scenario(root, folder, name, body, target, **extra):
+    folder.mkdir(parents=True,exist_ok=True)
+    (folder/'body.md').write_text(body,encoding='utf-8')
+    manifest=dict(topic_id=name,title=name,body='body.md',target=target,sources=['虚构发布验收'],expected_sha256=None,**extra)
+    path=folder/'input.json';path.write_text(json.dumps(manifest,ensure_ascii=False),encoding='utf-8')
+    return path
+
+
+def verify(archive, keep=None):
     if sys.platform != 'win32':
         raise RuntimeError('Release smoke test requires Windows')
     archive = archive.resolve()
@@ -53,7 +71,9 @@ def verify(archive):
         for row in manifest['files']:
             raw = z.read('ResearchWorkbench/' + row['path'])
             assert len(raw) == row['bytes'] and hashlib.sha256(raw).hexdigest() == row['sha256']
-        with TemporaryDirectory(prefix='workbench-验收 ') as tmp:
+        if keep:
+            keep=Path(keep).resolve();keep.mkdir(parents=True,exist_ok=False)
+        with (contextlib.nullcontext(str(keep)) if keep else TemporaryDirectory(prefix='workbench-验收 ')) as tmp:
             a = Path(tmp) / '解压 A/ResearchWorkbench'
             b = Path(tmp) / '空库 B/ResearchWorkbench'
             z.extractall(a.parent)
@@ -102,17 +122,94 @@ def verify(archive):
                 entry(b, 'stop', q); wait_stopped(q); entry(b, 'start', q)
                 for record in [note, ann, excerpt, discussion]:
                     assert request(q, '/records/' + record['kind'] + '/' + record['id'])['data'] == record['data']
-                print('PASS: manifest, clean ZIP, two fresh offline installs, start, save, search, restart, JSON export, empty-store restore, backup, restored restart.')
+                # Complete 1.4 workflow, using only commands from the extracted ZIP.
+                work=a/'_verification';site=a/'site'
+                work.mkdir(exist_ok=True)
+                library_before=work/'library-before.json'
+                library_before.write_text(json.dumps(cli(a,'check-library','--capture-baseline'),ensure_ascii=False),encoding='utf-8')
+                topic_manifest=scenario(a,work/'topic','release-topic','# 方法比较\n\n当前还不知道哪种方法更好。需要相同输入的对照。\n',
+                                  '02_个人科研梳理/验收主题.md',state={'question':'怎样公平比较？','conclusions':'尚未开展实验。','unknowns':'效果待验证。','next_step':'阅读并设计对照。','evidence':'虚构案例','authorization':'仅演示'})
+                before={str(x.relative_to(site)):hashlib.sha256(x.read_bytes()).hexdigest() for x in site.rglob('*') if x.is_file() and '.runtime' not in x.parts}
+                assert cli(a,'record','--input',topic_manifest,'--dry-run')['status']=='checked-not-published'
+                after={str(x.relative_to(site)):hashlib.sha256(x.read_bytes()).hexdigest() for x in site.rglob('*') if x.is_file() and '.runtime' not in x.parts}
+                assert before==after
+                result=cli(a,'record','--input',topic_manifest);assert result['status']=='complete'
+                assert result['scope']=='document-publication-only' and result['library_registration']=='not-checked'
+                assert result['url'].startswith(f'http://127.0.0.1:{p}/')
+                topic_sha=hashlib.sha256((site/'topics.json').read_bytes()).hexdigest()
+                process=scenario(a,work/'process','release-topic','# 中间问题\n\n还需要核对评价标准。\n','01_工作接续/过程记录_release-topic.md')
+                assert cli(a,'record','--input',process,'--process')['status']=='complete'
+                assert hashlib.sha256((site/'topics.json').read_bytes()).hexdigest()==topic_sha
+                source=site/'04_材料索引/附件/虚构资料.txt';source.parent.mkdir(parents=True,exist_ok=True);source.write_text('虚构材料，不是真实论文。',encoding='utf-8')
+                paper=scenario(a,work/'paper','release-paper','# 虚构阅读卡\n\n比较两种方法时，应使用相同的输入和评价标准。\n\n[附件](../../04_材料索引/附件/虚构资料.txt)\n',
+                               '05_文献阅读/阅读卡/验收阅读卡.md')
+                assert cli(a,'record','--input',paper,'--document')['status']=='complete'
+                mapping=site/'01_工作接续/研究关联.json'
+                cli(a,'link','--path','05_文献阅读/阅读卡/验收阅读卡.md','--topic','release-topic','--expected-sha256',hashlib.sha256(mapping.read_bytes()).hexdigest())
+                paper_info=work/'paper-info.json';paper_info.write_text(json.dumps({'title':'虚构验收论文','url':'https://example.org/release-paper','year':'2026','venue':'虚构验收资料','version':'演示 v1','card_path':'05_文献阅读/阅读卡/验收阅读卡.md'}),encoding='utf-8')
+                registered=cli(a,'paper','--input',paper_info,'--expected-sha256',hashlib.sha256((site/'05_文献阅读/文献元数据.json').read_bytes()).hexdigest())
+                request(p,'/reindex',{},token=request(p,'/bootstrap')['token'])
+                refreshed=request(p,'/bootstrap');token=refreshed['token']
+                assert len(refreshed['papers'])==2
+                project=request(p,'/records/project/release-project',{'data':{'title':'虚构对照项目','goal':'形成公平比较方案','status':'进行中','topic_ids':['release-topic'],'document_paths':['05_文献阅读/阅读卡/验收阅读卡.md']},'expected_revision':0,'expected_hash':''},'PUT',token)
+                context=cli(a,'context','--topic','release-topic','--max-chars','4000')
+                assert '相同输入' in json.dumps(context,ensure_ascii=False)
+                assert cli(a,'check')['status']=='ready'
+                library_manifest=work/'papers.json'
+                library_row={'status':'included','title':'虚构验收论文','paper_id':registered['paper_id'],
+                             'source_urls':['https://example.org/release-paper'],'card_path':'05_文献阅读/阅读卡/验收阅读卡.md',
+                             'analysis':{'path':'05_文献阅读/阅读卡/验收阅读卡.html','sha256':hashlib.sha256((site/'05_文献阅读/阅读卡/验收阅读卡.md').read_bytes()).hexdigest()},
+                             'attachments':['04_材料索引/附件/虚构资料.txt'],'topic_ids':['release-topic'],'project_ids':['release-project']}
+                library_manifest.write_text(json.dumps({'papers':[library_row]},ensure_ascii=False),encoding='utf-8')
+                checked=cli(a,'check-library','--manifest',library_manifest,'--baseline',library_before)
+                assert checked['status']=='structural-pass' and checked['archive_complete'] is False
+                bad_manifest=work/'missing-paper.json'
+                bad_manifest.write_text(json.dumps({'papers':[{**library_row,'paper_id':'not-registered'}]}),encoding='utf-8')
+                cli(a,'check-library','--manifest',bad_manifest,'--baseline',library_before,success=False)
+                profile=work/'profile.json';profile.write_text(json.dumps({'save_policy':'用户明确要求才保存；说先讨论时不写入','writing_style':'简短说明依据'}),encoding='utf-8')
+                cli(a,'skill','--dest',work/'generic-skill')
+                cli(a,'skill','--dest',work/'my-research','--name','my-research','--profile',profile)
+                assert json.loads((work/'my-research/binding.json').read_text(encoding='utf-8'))['installation']==str(a.resolve())
+                assert (work/'my-research/references/customize.md').is_file()
+                assert (work/'my-research/references/library-check.md').is_file()
+                # Actual HTTP prose and navigation, not just files on disk.
+                opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                with opener.open(result['url']) as response: html=response.read().decode('utf-8')
+                assert '当前还不知道' in html and 'global_notes.js' in html
+                cli(a,'backup','--output',work/'must-not-backup-live.zip',success=False)
+                entry(a,'stop',p);wait_stopped(p)
+                archive_full=work/'完整资料库.zip';cli(a,'backup','--output',archive_full)
+                restored=Path(tmp)/'完整恢复 C'
+                cli(b,'restore','--archive',archive_full,'--target',restored)
+                assert (restored/'04_材料索引/附件/虚构资料.txt').read_bytes()==source.read_bytes()
+                entry(b,'stop',q);wait_stopped(q)
+                cli(b,'init','--site',restored,'--port',q)
+                entry(b,'start',q)
+                restored_boot=request(q,'/bootstrap')
+                assert len(restored_boot['papers'])==2 and len(restored_boot['research']['topics'])==2
+                assert request(q,'/records/project/release-project')['data']==project['data']
+                for saved in [note,ann,excerpt,discussion]:assert request(q,'/records/'+saved['kind']+'/'+saved['id'])['data']==saved['data']
+                assert cli(b,'check-library','--manifest',library_manifest,'--baseline',library_before)['status']=='structural-pass'
+                entry(b,'stop',q);wait_stopped(q)
+                # Reinstallation preserves the complete existing space.
+                original=(restored/'02_个人科研梳理/验收主题.md').read_bytes()
+                entry(b,'install',q)
+                assert (restored/'02_个人科研梳理/验收主题.md').read_bytes()==original
+                blank=Path(tmp)/'空白 D';cli(b,'init','--site',blank,'--mode','blank','--port',q)
+                entry(b,'start',q)
+                empty=request(q,'/bootstrap');assert not empty['papers'] and not empty['research']['topics'] and not empty['records']
+                print('PASS: clean ZIP, offline installs, save/restart/restore, topic/process, linked paper/project, library audit and missing-paper rejection, context, no-write preflight, generic/personalized skill, complete backup/restore, reinstall preservation, blank space.')
             finally:
                 for root, port in running:
                     entry(root, 'stop', port)
                     wait_stopped(port)
     return {'status': 'passed', 'version': manifest['version'], 'files': len(expected),
-            'zip_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(), 'python': sys.version.split()[0]}
+            'zip_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(), 'python': sys.version.split()[0],
+            'artifacts':str(keep) if keep else None,'limits':['同一台 Windows 电脑的隔离目录；未验收第二台物理电脑','Skill 文件与绑定及工具闭环已验收；不等于所有 AI 助手的行为保证']}
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(); parser.add_argument('archive', type=Path)
+    parser = argparse.ArgumentParser(); parser.add_argument('archive', type=Path);parser.add_argument('--keep',type=Path)
     args = parser.parse_args()
-    result = verify(args.archive)
+    result = verify(args.archive,args.keep)
     args.archive.with_suffix('.validation.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
     print(json.dumps(result, indent=2))

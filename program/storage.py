@@ -4,7 +4,7 @@ from threading import RLock
 from datetime import datetime, timezone
 import hashlib, json, os, re, tempfile, uuid
 
-KINDS = {'reading': '阅读记录', 'task': '当前任务', 'settings': '收藏与筛选', 'paper': '新增文献', 'annotation':'原文批注','excerpt':'全站批注','discussion':'批注讨论'}
+KINDS = {'reading': '阅读记录', 'task': '当前任务', 'settings': '收藏与筛选', 'paper': '新增文献', 'annotation':'原文批注','excerpt':'全站批注','discussion':'批注讨论','project':'项目记录'}
 READING_STATES = ['待本人确认', '待读', '在读', '已读', '需要复读']
 
 def now():
@@ -29,6 +29,7 @@ def validate(kind, data):
     if kind not in KINDS or not isinstance(data, dict):
         raise ValueError('记录格式不正确')
     allowed = {
+        'project': {'title','owner','goal','requirements','plan','progress','decisions','deliverables','next_step','status','topic_ids','document_paths'},
         'excerpt': {'source','title','quote','context','locator','snapshot_hash','captured_at','loaded_source_version','source_path','source_version','question','answer','understanding','status'},
         'discussion': {'title','content','annotation_ids','answer'},
         'reading': {'status','favorite','understanding','questions','next_step','location','paper_version'},
@@ -46,6 +47,8 @@ def validate(kind, data):
             if type(value) is not bool: raise ValueError('收藏状态格式不正确')
         elif kind=='annotation' and key in ('start','end'):
             if type(value) is not int or not 0<=value<=100_000_000:raise ValueError('原文位置无效')
+        elif kind=='project' and key in ('topic_ids','document_paths'):
+            if not isinstance(value,list) or len(value)>300 or any(not isinstance(x,str) or len(x)>500 for x in value):raise ValueError('项目关联列表格式不正确')
         elif key in ('directions',):
             if not isinstance(value, list) or len(value)>20 or any(not isinstance(x,str) or len(x)>100 for x in value): raise ValueError('方向格式不正确')
         elif key == 'views':
@@ -70,6 +73,9 @@ def validate(kind, data):
         if any(len(data.get(k,''))>80 for k in ['prefix','suffix']):raise ValueError('定位上下文过长')
     if kind == 'task' and data.get('status','待办') not in ['待办','进行中','完成','暂停']:
         raise ValueError('任务状态无效')
+    if kind == 'project':
+        if not data.get('title','').strip() or len(data['title'])>200:raise ValueError('请填写不超过200字的项目名称')
+        if data.get('status','待明确') not in ['待明确','进行中','暂停','已完成']:raise ValueError('项目状态无效')
     if kind == 'paper':
         if not data.get('title','').strip(): raise ValueError('请填写论文题名')
         if len(data['title'])>500: raise ValueError('题名过长')
