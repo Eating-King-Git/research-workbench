@@ -26,6 +26,7 @@ def skill_export(destination, name='research-flow', profile=None):
 
 def link(root, target, topic, expected):
     import publish
+    root = Path(root).resolve()
     path = publish.site_path(root, root / target, '资料关联')
     if not path.is_file() or path.suffix!='.md': raise ValueError('关联目标须为已有 Markdown 正文')
     if any(x.startswith(('.', '07_')) for x in path.relative_to(root).parts): raise ValueError('不能关联私人存储或隐藏路径')

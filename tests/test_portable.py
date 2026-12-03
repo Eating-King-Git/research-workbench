@@ -78,6 +78,18 @@ class PortableTests(unittest.TestCase):
         workbench.link(self.site,path.relative_to(self.site).as_posix(),'comparison',hashlib.sha256(raw).hexdigest())
         self.assertEqual(space.read(mapping)['documents'][0]['topic_ids'],['comparison'])
 
+    def test_link_normalizes_root_before_comparing_paths(self):
+        self.publish('# Question\n\nA basis for comparison.')
+        paper=self.site/'02_个人科研梳理/material.md';paper.write_text('# Material',encoding='utf-8')
+        mapping=self.site/'01_工作接续/研究关联.json'
+        before=mapping.read_bytes()
+        # A relative/Windows short-form root and the resolved target identify
+        # the same directory. Compare canonical paths on both sides.
+        with contextlib.chdir(self.base):
+            result=workbench.link(Path(self.site.name),paper.relative_to(self.site).as_posix(),'comparison',hashlib.sha256(before).hexdigest())
+        self.assertEqual(result['status'],'complete')
+        self.assertEqual(space.read(mapping)['documents'][0]['path'],paper.relative_to(self.site).as_posix())
+
     def test_personalized_skill_and_no_overwrite(self):
         profile=self.base/'profile.json';space.put(profile,{'save_policy':'用户明确要求才保存','writing_style':'简短说明依据'})
         dest=self.base/'my-flow';workbench.skill_export(dest,'my-flow',profile)
