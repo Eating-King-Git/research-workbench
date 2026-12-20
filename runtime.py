@@ -50,6 +50,8 @@ def main():
             run([PYTHON, ROOT/'tools/workbench.py', 'init', '--site', args.site or cfg['site'],
                  '--mode', args.mode or cfg['mode'], '--port', args.port or cfg['port']])
         prepare_site()
+        # Repair older catalogs on upgrade even when no new manifest is published.
+        run([PYTHON, ROOT / 'tools/workbench.py', 'sync'])
         print('Offline installation complete. Run the start script.')
         return
     if not PYTHON.exists():

@@ -22,6 +22,69 @@ class PortableTests(unittest.TestCase):
             code=record.run(['--site',str(self.site),'--input',str(manifest)]+(['--process'] if process else []))
         self.assertEqual(code,0,out.getvalue());return json.loads(out.getvalue())
 
+    def document(self, target, key='sample', expected=None):
+        body = self.base / 'nested.md'
+        body.write_bytes(b'\xef\xbb\xbf# Sample\r\n\r\nNested publication\r\n')
+        manifest = self.base / 'input.json'
+        space.put(manifest, dict(topic_id=key, title='Example', target=target,
+                                 body=body.name, expected_sha256=expected, sources=['Synthetic']))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = record.run(['--site', str(self.site), '--input', str(manifest), '--document'])
+        return rc, json.loads(out.getvalue())
+
+    def test_nested_publications_and_reindex(self):
+        paths = ['03_证据归档/sample/notes.md', '05_文献阅读/subgroup/card.md']
+        for i, target in enumerate(paths):
+            rc, result = self.document(target, 'example-' + str(i))
+            self.assertEqual(rc, 0, result)
+            self.assertEqual(result['indexed_source']['path'], target)
+        snapshot = self.site / space.REQUIRED[-1]
+        snapshot.write_text('window.WORKBENCH_SNAPSHOT={};', encoding='utf8')
+        space.sync(self.site)
+        docs = record.connect_existing._parse_snapshot(snapshot.read_text(encoding='utf8'))['docs']
+        for target in paths:
+            self.assertEqual(sum(doc['path'] == target for doc in docs.values()), 1)
+
+    def test_private_unregistered_and_hidden_paths_excluded(self):
+        from catalog import Catalog
+        names = ['07_个人记录/private.md', '03_证据归档/.hidden/other.md',
+                 '03_证据归档/07_private/x.md', '03_证据归档/sample/extra.md']
+        for name in names:
+            (self.site/name).parent.mkdir(parents=True, exist_ok=True)
+            (self.site/name).write_text('private', encoding='utf8')
+        space.put(self.site/'documents.json', {'topics':[{'target':p} for p in names[:-1] + ['../outside.md']]})
+        view = Catalog(self.site, None)
+        self.assertFalse(set(names) & {doc['path'] for doc in view.docs.values()})
+
+    def test_reference_without_body_is_incomplete(self):
+        target = '03_证据归档/experiment/summary.md'
+        original = space.write_snapshot
+        def broken(path, data):
+            data['docs'] = {}
+            data['references'] = [target]
+            original(path, data)
+        with patch.object(space, 'write_snapshot', broken):
+            rc, result = self.document(target)
+        self.assertEqual((rc, result['status'], result['published']), (1, 'incomplete', True))
+
+    def test_conflicts_and_replay(self):
+        target = '03_证据归档/test/report.md'
+        rc, first = self.document(target)
+        self.assertEqual(rc, 0, first)
+        self.assertEqual(self.document('05_文献阅读/sub/other.md', 'other')[0], 0)
+        before = (self.site/'documents.json').read_bytes()
+        self.assertEqual(self.document(target, 'alias', first['body_sha256'])[0], 1)
+        self.assertEqual(self.document(target, expected='0'*64)[1]['status'], 'blocked-before-publish')
+        self.assertEqual(self.document(target, expected=first['body_sha256'])[0], 0)
+        self.assertEqual(before, (self.site/'documents.json').read_bytes())
+
+    def test_other_configured_space_rejected(self):
+        with patch.object(space, 'ROOT', self.base):
+            space.put(self.base/'workbench.json', dict(schema_version=1,site=self.site.name,port=8767,mode='blank'))
+            space.require_configured_site(self.site)
+            with self.assertRaises(ValueError):
+                space.require_configured_site(self.base/'different')
+
     def test_blank_demo_and_repeat_init_preserve_user_content(self):
         self.assertEqual(space.read(self.site/'05_文献阅读/文献元数据.json'),[])
         demo=self.base/'demo';space.initialize(demo,'demo')

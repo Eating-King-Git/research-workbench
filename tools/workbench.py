@@ -64,6 +64,8 @@ def main(argv=None):
         newroot=(space.ROOT/(args.site or cfg['site'])).resolve()
         if (space.ROOT/'workbench.json').exists(): space.require_stopped(root)
         result=space.initialize(newroot,args.mode)
+        if result['status'] == 'existing-preserved':
+            space.sync(newroot)
         relative=os.path.relpath(newroot,space.ROOT) if newroot.drive==space.ROOT.drive else str(newroot)
         space.put(space.ROOT/'workbench.json',{'schema_version':1,'site':relative,'port':args.port,'mode':space.read(newroot/space.MARKER)['mode']})
     elif args.action=='task':

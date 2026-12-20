@@ -602,7 +602,7 @@ def merge_topics(raw, by_id, entry):
     else:
         topics = [t for t in raw['topics']] + [entry]
     result = {k: v for k, v in raw.items() if k not in ('topics', 'schema_version', 'updated_at')}
-    result.update({'schema_version': SCHEMA, 'updated_at': entry['updated_at'], 'topics': topics})
+    result.update({'schema_version': SCHEMA, 'updated_at': max(t.get('updated_at', '') for t in topics), 'topics': topics})
     return result
 
 
@@ -804,7 +804,28 @@ def lock_site(site_root):
 
 # ---------------------------------------------------------------- planning
 
-def plan(site_root, manifest):
+def check_registration(root, group, topic_id, target):
+    # Called again under lock. Process notes share a topic ID but not its target.
+    for name in ('topics', 'documents', 'process'):
+        path = site_path(root, root / (name + '.json'), '登记索引')
+        if not path.exists():
+            continue
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
+        if not isinstance(data, dict) or not isinstance(data.get('topics'), list):
+            raise PublishError('无法识别登记索引：' + path.name)
+        for row in data['topics']:
+            if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in ('topic_id', 'target')):
+                raise PublishError('登记条目格式错误：' + path.name)
+            same_id = row['topic_id'] == topic_id
+            if Path(row['target']) == Path(target) and (name != group or not same_id):
+                raise PublishError('正文已有登记，请复用原编号和类型：' + row['topic_id'])
+            if same_id and name == group and row['target'] != target:
+                raise PublishError('登记编号已对应另一份正文，请核对目标路径')
+            if same_id and {group, name} == {'topics', 'documents'}:
+                raise PublishError('主题与独立文档不能共用编号')
+
+
+def plan(site_root, manifest, group='topics'):
     checks, warnings, external = [], [], []
     validate_metadata_layout(site_root)
     md_rel, html_rel = validate_target(site_root, manifest['target'])
@@ -838,6 +859,7 @@ def plan(site_root, manifest):
                    'detail': '%d 条出处说明仅按清单记录，未逐条核验真实性或可达性' % len(manifest['sources'])})
 
     raw, by_id = load_topics(site_root)
+    check_registration(site_root, group, manifest['topic_id'], md_rel)
     existing = by_id.get(manifest['topic_id'])
     other_count = len([t for t in raw['topics'] if str(t.get('topic_id')) != manifest['topic_id']])
     checks.append({'name': 'topics.json 合并', 'result': 'ok',
@@ -936,6 +958,9 @@ def _run(argv):
     if not site_root.is_dir():
         raise PublishError('site 目录不存在: ' + args.site)
     site_root = site_root.resolve()
+    if __name__ == '__main__':
+        import space
+        space.require_configured_site(site_root)
     manifest = load_manifest(args.input)
     report = plan(site_root, manifest)
     short = {'status': None, 'topic_id': manifest['topic_id'], 'target': report['md_rel'],
@@ -977,6 +1002,13 @@ def _run(argv):
         atomic_write(receipt_path, dump_json(receipt))
         short['receipt'] = receipt_path.relative_to(site_root).as_posix()
     short['status'] = 'unchanged' if report['unchanged'] else 'published'
+    if __name__ == '__main__' and (site_root / space.MARKER).is_file():
+        try:
+            short['connection'] = space.sync(site_root)
+        except (OSError, ValueError, PublishError, RuntimeError) as exc:
+            short.update(status='incomplete', published=True, error=str(exc))
+            print(json.dumps(short, ensure_ascii=False))
+            return 1
     print(json.dumps(short, ensure_ascii=False))
     return 0
 

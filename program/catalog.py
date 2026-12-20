@@ -26,20 +26,41 @@ class Catalog:
         self.last_check=0; self.signature=None
         self.reload()
 
+    def public_markdown(self, raw):
+        # Resolve only relative, public paths. Do not traverse linked directories.
+        if not isinstance(raw, str):
+            return None
+        rel = Path(raw)
+        if rel.anchor or rel.suffix.lower() != '.md':
+            return None
+        current = self.root
+        for part in rel.parts:
+            if part.startswith(('.', '07_')) or ':' in part or '\x00' in part:
+                return None
+            current /= part
+            if current.is_symlink() or current.is_junction():
+                return None
+        if current.is_file() and current.resolve().is_relative_to(self.root):
+            return current
+        return None
+
     def source_paths(self):
         paths=[]
-        for folder in ['00_阅读入口','01_工作接续','02_个人科研梳理','06_方法与工具']:
-            paths.extend((self.root/folder).glob('*.md'))
-        paths.extend((self.root/SURVEY).glob('*.md'))
-        paths.extend((self.root/'05_文献阅读').glob('*.md'))
+        for folder in ['00_阅读入口','01_工作接续','02_个人科研梳理','06_方法与工具',SURVEY,'05_文献阅读']:
+            paths.extend(p.relative_to(self.root).as_posix() for p in (self.root/folder).glob('*.md'))
+        # Registered targets can live outside the flat browsing folders.
+        # Do not recursively publish unrelated files from attachment directories.
+        for name in ('topics.json', 'process.json', 'documents.json'):
+            index = self.root / name
+            if index.is_file() and not index.is_symlink():
+                for row in json.loads(index.read_text(encoding='utf-8-sig'))['topics']:
+                    paths.append(row.get('target'))
         source=self.meta_path if self.meta_path.exists() else self.fallback
         for paper in json.loads(source.read_text(encoding='utf-8')):
             raw=paper.get('card_path')
             if not raw:continue
-            card=(self.root/raw).with_suffix('.md').resolve()
-            if card.is_relative_to(self.root) and card.is_file() and not any(p.startswith(('.', '07_')) for p in card.relative_to(self.root).parts):
-                paths.append(card)
-        return sorted(set(paths))
+            paths.append(str(Path(raw).with_suffix('.md')))
+        return sorted({p for raw in paths if (p := self.public_markdown(raw))})
 
     def ensure(self,force=False):
         if not force and time.monotonic()-self.last_check<2: return

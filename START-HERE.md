@@ -1,4 +1,4 @@
-# 科研工作台 · Research Workbench 2.0.0
+# 科研工作台 · Research Workbench 2.0.1
 
 **Windows** 安装标准 CPython 3.13 后完整解压，双击“首次安装.cmd”，再双击“启动工作台.cmd”。Windows users can also run `py -3.13 runtime.py install --interactive` then `py -3.13 runtime.py start`.
 

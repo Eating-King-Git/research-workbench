@@ -52,6 +52,12 @@ def write_snapshot(path, snapshot):
     put(path, 'window.WORKBENCH_SNAPSHOT=' + json.dumps(snapshot, ensure_ascii=False) + ';\n')
 
 
+def require_configured_site(root):
+    # A remembered --site from another conversation must not change this installation's target.
+    if (ROOT / 'workbench.json').is_file() and Path(root).resolve() != site_path():
+        raise ValueError('目标与本安装配置的资料库不同，请核对 workbench.json 后再发布')
+
+
 def sync(root):
     """Rebuild owned navigation from all three indexes; never change topic bodies."""
     import publish
@@ -65,6 +71,9 @@ def sync(root):
         publish.recover_if_needed(root, root / publish.META)
         groups = [(label, read(root / filename).get('topics', [])) for label, filename in
                   [('研究主题', 'topics.json'), ('过程记录', 'process.json'), ('独立文档', 'documents.json')]]
+        for _, items in groups:
+            for item in items:
+                publish.validate_target(root, item['target'])
         blocks, md = [], ['# 近期文档\n']
         for label, items in groups:
             blocks.append('<h2>' + label + '</h2><ul>')
@@ -85,6 +94,10 @@ def sync(root):
             put(dest, data)
         catalog = Catalog(root, EmptyStore())
         snap = catalog.snapshot()
+        indexed = {row['path'] for row in snap['docs'].values()}
+        missing = {Path(item['target']).as_posix() for _, items in groups for item in items} - indexed
+        if missing:
+            raise ValueError('登记的正文未进入目录，请核对原件：' + ', '.join(sorted(missing)[:5]))
         import desk
         snap['directions'] = desk.categories(desk.read(root)['profile'], catalog)
         write_snapshot(publish.site_path(root, root / REQUIRED[-1], '离线目录'), snap)

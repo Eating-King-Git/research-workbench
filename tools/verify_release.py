@@ -216,6 +216,9 @@ def verify(archive, keep=None):
                 paper=scenario(a,work/'paper','release-paper','# 虚构阅读卡\n\n比较两种方法时，应使用相同的输入和评价标准。\n\n[附件](../../04_材料索引/附件/虚构资料.txt)\n',
                                '05_文献阅读/阅读卡/验收阅读卡.md')
                 assert cli(a,'record','--input',paper,'--document')['status']=='complete'
+                nested = '03_证据归档/示例/补充记录.md'
+                note_input = scenario(a, work/'nested', 'nested-example', '# Example\n\nSample record.\n', nested)
+                assert cli(a, 'record', '--input', note_input, '--document')['indexed_source']['path'] == nested
                 mapping=site/'01_工作接续/研究关联.json'
                 cli(a,'link','--path','05_文献阅读/阅读卡/验收阅读卡.md','--topic','release-topic','--expected-sha256',hashlib.sha256(mapping.read_bytes()).hexdigest())
                 paper_info=work/'paper-info.json';paper_info.write_text(json.dumps({'title':'虚构验收论文','url':'https://example.org/release-paper','year':'2026','venue':'虚构验收资料','version':'演示 v1','card_path':'05_文献阅读/阅读卡/验收阅读卡.md'}),encoding='utf-8')
@@ -223,6 +226,8 @@ def verify(archive, keep=None):
                 request(p,'/reindex',{},token=request(p,'/bootstrap')['token'])
                 refreshed=request(p,'/bootstrap');token=refreshed['token']
                 assert len(refreshed['papers'])==2
+                doc = next(d for d in refreshed['docs'] if d['path'] == nested)
+                assert 'Sample record.' in request(p, '/docs/' + doc['id'])['text']
                 project=request(p,'/records/project/release-project',{'data':{'title':'虚构对照项目','goal':'形成公平比较方案','status':'进行中','topic_ids':['release-topic'],'document_paths':['05_文献阅读/阅读卡/验收阅读卡.md']},'expected_revision':0,'expected_hash':''},'PUT',token)
                 context=cli(a,'context','--topic','release-topic','--max-chars','4000')
                 assert '相同输入' in json.dumps(context,ensure_ascii=False)
@@ -259,6 +264,7 @@ def verify(archive, keep=None):
                 cli(b,'init','--site',restored,'--port',q)
                 entry(b,'start',q)
                 restored_boot=request(q,'/bootstrap')
+                assert any(d['path'] == nested for d in restored_boot['docs'])
                 saved_desk=request(q,'/desk')
                 assert saved_desk['profile']['language']=='日本語'
                 assert cli(b,'task','show','T-1')['versions_match']

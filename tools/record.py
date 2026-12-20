@@ -51,6 +51,8 @@ def run(argv=None):
         if not root.is_dir():
             raise ValueError('科研根目录不存在')
         import space
+        if __name__ == '__main__':
+            space.require_configured_site(root)
         modern = (root / space.MARKER).is_file()
         required = space.REQUIRED if modern else REQUIRED
         for rel in required:
@@ -103,8 +105,16 @@ def run(argv=None):
         html = target.with_suffix('.html').read_text(encoding='utf-8')
         state_folder = '.publish/documents' if args.document else '.publish/process' if args.process else '.publish/state'
         state = json.loads((root / state_folder / (manifest['topic_id'] + '.json')).read_text(encoding='utf-8'))
-        if target.read_bytes() != original_body or state['body_sha256'] != digest(original_body):
-            raise RuntimeError('发布正文或主题状态版本不一致')
+        index_name = 'documents.json' if args.document else 'process.json' if args.process else 'topics.json'
+        entries = space.read(root / index_name)['topics']
+        rel = target.relative_to(root).as_posix()
+        matches = [x for x in entries if x['target'] == rel]
+        html_sha = digest(target.with_suffix('.html').read_bytes())
+        if (target.read_bytes() != original_body or len(matches) != 1 or
+                any(x.get('body_sha256') != digest(original_body) or x.get('html_sha256') != html_sha or
+                    x.get('topic_id') != manifest['topic_id'] or x.get('target') != rel
+                    for x in (matches[0], state))):
+            raise RuntimeError('发布正文、阅读页或登记版本不一致')
         if digest(original_body) not in html or '/app/global_notes.js' not in html:
             raise RuntimeError('阅读页缺少正文版本或批注组件')
         recent = (root / '00_阅读入口/近期文档.html').read_text(encoding='utf-8')
@@ -112,8 +122,14 @@ def run(argv=None):
         if url_path not in recent:
             raise RuntimeError('近期文档没有对应正文入口')
         snapshot = (root / required[-1]).read_text(encoding='utf-8')
-        if manifest['target'] not in snapshot:
-            raise RuntimeError('离线目录没有对应正文')
+        data = connect_existing._parse_snapshot(snapshot)
+        docs = [row for row in (data or {}).get('docs', {}).values() if row.get('path') == rel]
+        # Catalog.render reads UTF-8 with BOM removal and universal newlines.
+        text = original_body.decode('utf-8-sig').replace('\r\n', '\n').replace('\r', '\n')
+        if (len(docs) != 1 or docs[0].get('text') != text or
+                docs[0].get('source_hash') != digest(text.encode('utf-8'))):
+            raise RuntimeError('离线目录缺少对应正文或正文版本过期，请核对原文后重新同步')
+        report['indexed_source'] = {'path': rel, 'sha256': docs[0]['source_hash']}
         endpoint = root / '07_个人记录/.runtime/endpoint.json'
         port = space.read(endpoint)['port'] if endpoint.exists() else space.config()['port']
         report.update(status='complete', url=f'http://127.0.0.1:{port}' + url_path,
@@ -122,7 +138,7 @@ def run(argv=None):
                       limits='未做HTTP或浏览器交互检查；模板变更或异常仍需定向复验。跨命令失败不回滚已成功发布的正文。')
         print(json.dumps(report, ensure_ascii=False))
         return 0
-    except (OSError, ValueError, RuntimeError, publish.PublishError) as e:
+    except (OSError, ValueError, RuntimeError, publish.PublishError, publish.ConflictError) as e:
         report.update(status='incomplete' if report['published'] else 'blocked-before-publish', error=str(e))
         print(json.dumps(report, ensure_ascii=False))
         return 1

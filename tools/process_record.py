@@ -20,7 +20,7 @@ def save_process(root, manifest, dry_run=False, document=False):
             raise publish.PublishError('先确定一个已存在的所属主题，不能用过程记录隐式新建主题')
         if document and (topic_id in topics or any(t['target']==expected_target for t in topics.values())):
             raise publish.PublishError('普通文档不能覆盖已登记主题，请用主题更新模式')
-        planned = publish.plan(root, manifest)
+        planned = publish.plan(root, manifest, 'documents' if document else 'process')
         index_path = publish.site_path(root, root / ('documents.json' if document else 'process.json'), '文档索引')
         index = json.loads(index_path.read_text(encoding='utf-8')) if index_path.exists() else {'schema_version': 1, 'topics': []}
         if not isinstance(index, dict) or not isinstance(index.get('topics'), list):
