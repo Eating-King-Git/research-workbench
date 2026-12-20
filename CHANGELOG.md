@@ -1,3 +1,5 @@
+## [2.0.0](docs/RELEASE_NOTES.md)
+
 ## 1.4.0-beta.1 — 2026-12-03
 
 主题与项目协作、通用/个性化Skill、新空间初始化和完整备份。详见 docs/RELEASE_NOTES.md。此候选版本待审阅，尚未上传。

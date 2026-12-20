@@ -4,7 +4,7 @@
 
 Research Workbench 是一个装在自己电脑上的科研工作台。你可以按分类找文献，让 AI 按你的习惯整理笔记，也可以让几个 Agent 分工查原文、算结果、做复核。换个对话，还能从上次没解决的问题接着做。
 
-[安装与试用](#安装与试用) · [Agent 怎么分工](#agent-协作框架) · [定制自己的 Skill](#个性化-skill) · [批注和文献库](#科研工作台) · [我怎么用 AI 做科研](docs/科研使用经验.md)
+[下载离线安装包](https://github.com/Eating-King-Git/research-workbench/releases/download/v2.0.0/ResearchWorkbench-2.0.0-offline.zip) · [安装与试用](#安装与试用) · [Agent 怎么分工](#agent-协作框架) · [定制自己的 Skill](#个性化-skill) · [批注和文献库](#科研工作台) · [我怎么用 AI 做科研](docs/科研使用经验.md)
 
 ![科研工作台首页，左边按主题找资料，中间显示当前问题、阅读分析和交给 AI 继续的入口](docs/images/workbench.jpg)
 
@@ -147,9 +147,9 @@ Skill 就是写给 AI 的工作说明。你可以直接用[通用科研 Skill](s
 
 ## 安装与试用
 
-**2.0.0-rc.2** · [中英文安装指南](START-HERE.md) · [交给本机 AI 的安装与论文归档提示词](安装与论文归档提示词.txt)
+**2.0.0** · [中英文安装指南](START-HERE.md) · [交给本机 AI 的安装与论文归档提示词](安装与论文归档提示词.txt)
 
-先安装标准 CPython 3.13，带上 `venv` 和 `pip`。将 `ResearchWorkbench-2.0.0-rc.2-offline.zip` 完整解压到可写目录。离线包已经带好依赖，直接下载仓库源码时请按[构建说明](docs/DEVELOPMENT.md)准备依赖。
+先安装标准 CPython 3.13，带上 `venv` 和 `pip`。将 [`ResearchWorkbench-2.0.0-offline.zip`](https://github.com/Eating-King-Git/research-workbench/releases/download/v2.0.0/ResearchWorkbench-2.0.0-offline.zip) 完整解压到可写目录。离线包已经带好依赖，直接下载仓库源码时请按[构建说明](docs/DEVELOPMENT.md)准备依赖。
 
 | 系统 | 第一次安装 | 以后启动 |
 | --- | --- | --- |

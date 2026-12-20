@@ -11,7 +11,7 @@ node tests/test_research.cjs
 node --check program/static/app.js
 node --check program/static/research.js
 .venv/Scripts/python.exe tools/build_release.py
-.venv/Scripts/python.exe tools/verify_release.py dist/ResearchWorkbench-2.0.0-rc.2-offline.zip
+.venv/Scripts/python.exe tools/verify_release.py dist/ResearchWorkbench-2.0.0-offline.zip
 ```
 
 已有 wheels 时不必再次联网获取。构建只读取 release-files.json 的明确清单、虚构 examples 和锁定依赖，不读取现用 site。修改程序布局、Skill 或文档时同步清单。源码仓库不包含 wheels、.venv、dist、workbench.json、skills-local 和用户资料。
@@ -20,4 +20,4 @@ verify_release.py 从指定最终 ZIP 解压到带中文与空格的独立目录
 
 新版 space.py 管理应用生成的导航，正文和个人记录独立。record.py 保留旧目录接口用于既有测试，新版初始化使用 workbench-space.json 标识；不能用新初始化器强行接管任意非空旧目录。程序不复制到资料库中。
 
-发布需要同一个版本号的源码、ZIP及校验和。所有检查通过后由维护者明确决定上传；自动检查只生成产物，不创建公开 Release。当前候选版未上传。
+发布需要同一个版本号的源码、ZIP及校验和。所有检查通过后由维护者明确决定上传；自动检查只生成产物，不创建公开 Release。
