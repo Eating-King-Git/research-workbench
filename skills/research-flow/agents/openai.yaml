@@ -1,0 +1,6 @@
+interface:
+  display_name: "Research Workbench · 科研协作"
+  short_description: "按研究问题接续工作，核对论文、实验与证据，按偏好保存科研进展"
+  default_prompt: "Use $research-flow to resume the current question, check the evidence and follow my recording preferences."
+policy:
+  allow_implicit_invocation: true

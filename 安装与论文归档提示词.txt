@@ -1,12 +1,12 @@
 请帮我安装这个 Research Workbench 科研工作台，并按我的选择配置配套 Skill。
 
-先读取安装目录 README.md 和 docs/USER_GUIDE.md，确认 Windows x64 与标准 Python3.13。不要改动其他科研系统或已有技能。告诉我你找到的安装包/目录；缺路径时询问，不扫描全盘。
+先读取安装目录 START-HERE.md 和 docs/USER_GUIDE.md，确认操作系统、架构与标准 Python 3.13。不要改动其他科研系统或已有技能。告诉我你找到的安装包/目录；缺路径时询问，不扫描全盘。
 
 了解我要试用虚构演示还是建立空白正式空间，资料保存位置和端口是否有偏好。使用包内 runtime.py install --site <目录> --mode blank|demo --port <端口>，或运行交互安装入口。已有非空旧库不强行初始化，不复制示例覆盖。
 
-安装并启动后，用 tools/workbench.py info/check 和确切网页检查实际结果。所有后续命令用安装目录 .venv/Scripts/python.exe。不要使用示例里的个人路径，也不要假装已做第二台电脑验证。
+安装并启动后，用 tools/workbench.py info/check 和确切网页检查实际结果。所有后续命令用安装目录的 Windows .venv/Scripts/python.exe 或 macOS/Linux .venv/bin/python。不要使用示例里的个人路径，也不要假装已做第二台电脑验证。
 
-询问我是否需要配套 Skill：可以先用通用版，也可以先沟通需求。通用模板在 skills/research-flow；个人版本按 references/customize.md 了解研究任务、组织方式、保存时机、写作习惯和确认事项，先呈现可读流程，认可后生成。调用 workbench.py skill --dest <新目录> [--profile <偏好JSON>]，再按所用助手的技能目录规则安装。保留已有同名技能，不覆盖全局设置。不需要模型 API 密钥，不向外部模型额外发送资料。
+询问我是否需要配套 Skill：可以先用通用版，也可以先沟通需求。通用模板在 skills/research-flow；个人版本按 references/customize.md 了解研究任务、组织方式、保存时机、写作习惯和确认事项，先呈现可读流程，认可后生成。分别确认界面、交流、记录语言，按需保存偏好后调用 tools/workbench.py agents --dest <新目录>，核对个人规则、Skill 和当前资料库绑定。保留已有同名技能，不覆盖全局设置。不需要模型 API 密钥，不向外部模型额外发送资料。
 
 使用虚构案例演示建立主题、发布阅读卡、关联资料、写批注、保存过程与接续。区分实际完成的工具测试和未做的模型行为测试。最后告诉我实际网址、资料目录、Skill位置与如何停止服务。
 

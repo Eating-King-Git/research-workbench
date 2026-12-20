@@ -1,6 +1,6 @@
 # 开发与构建
 
-Windows x64、标准 CPython3.13；JavaScript 测试需要 Node.js。使用隔离目录和虚构资料。
+标准 CPython 3.13，Windows、macOS、glibc Linux 的 x64 或 ARM64。以下示例在 Windows 执行，其他系统将 .venv/Scripts/python.exe 换成 .venv/bin/python；JavaScript 测试需要 Node.js。使用隔离目录和虚构资料。
 
 ```powershell
 python tools/fetch_wheels.py
@@ -11,7 +11,7 @@ node tests/test_research.cjs
 node --check program/static/app.js
 node --check program/static/research.js
 .venv/Scripts/python.exe tools/build_release.py
-.venv/Scripts/python.exe tools/verify_release.py dist/ResearchWorkbench-1.4.0-beta.1-windows-x64.zip
+.venv/Scripts/python.exe tools/verify_release.py dist/ResearchWorkbench-2.0.0-rc.2-offline.zip
 ```
 
 已有 wheels 时不必再次联网获取。构建只读取 release-files.json 的明确清单、虚构 examples 和锁定依赖，不读取现用 site。修改程序布局、Skill 或文档时同步清单。源码仓库不包含 wheels、.venv、dist、workbench.json、skills-local 和用户资料。

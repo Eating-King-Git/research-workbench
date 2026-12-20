@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>科研工作台 · Research Workbench</title>
+<link href="desk.css" rel="stylesheet">
+<script defer src="../labels.js"></script><script defer src="design.js"></script>
+<script defer src="desk.js"></script><script defer src="../global_notes.js"></script></head>
+<body><div id="workdesk"><div class="layout">
+<aside class="rail"><a href="#desk" id="brand" class="brand"></a><nav id="nav"></nav><div class="sidefoot" id="foot"></div></aside>
+<div class="stage"><header class="mast"><div class="bread"><span class="mobile"><button id="menu" aria-label="Menu"></button></span><a href="#desk" class="crumbtop">Research</a><span class="crumbtop">/</span><span class="crumb" id="crumb"></span></div>
+<div class="right"><a class="searchopen" id="searchlink" href="/app/#/search"></a><button class="flat" id="locale"></button><a class="go" id="create" href="#new"></a></div></header>
+<nav class="menuwrap" id="compact"></nav><main class="sheet" id="app">正在打开研究台… / Loading workspace…</main></div></div>
+<div role="status" id="notice" hidden></div>
+<dialog id="drawer"><form method="dialog"><button class="bare" aria-label="Close">×</button></form><div id="detail"></div></dialog>
+</div></body></html>

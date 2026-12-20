@@ -1,6 +1,6 @@
-# 工作台接口（1.4）
+# 工作台接口（2.0）
 
-以下 `PY` 表示绑定安装目录的 `.venv/Scripts/python.exe`，`WB` 表示该目录 `tools/workbench.py`。由助手执行，不要求用户填写技术清单。命令路径含空格时正确引用；不使用个人硬编码路径。
+以下 `PY` 表示绑定安装目录的 Windows `.venv/Scripts/python.exe` 或 macOS/Linux `.venv/bin/python`，`WB` 表示该目录 `tools/workbench.py`。由助手执行，不要求用户填写技术清单。命令路径含空格时正确引用；不使用个人硬编码路径。
 
 ## 读取与选题
 

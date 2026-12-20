@@ -23,7 +23,10 @@ def entry(root, action, port):
     env = {**os.environ, 'WORKBENCH_NO_PAUSE': '1', 'WORKBENCH_NO_BROWSER': '1',
            'WORKBENCH_PORT': str(port), 'PYTHONUTF8': '1'}
     labels = {'install': '首次安装', 'start': '启动工作台', 'stop': '停止工作台'}
-    result = subprocess.run(['cmd', '/d', '/c', str(root / (labels[action] + '.cmd'))],
+    command = (['cmd', '/d', '/c', str(root / (labels[action] + '.cmd'))] if os.name == 'nt'
+               else ['sh', str(root / 'workbench.sh'), action])
+    env['WB_PYTHON'] = sys.executable
+    result = subprocess.run(command,
                             env=env, capture_output=True, timeout=180)
     if result.returncode:
         raise RuntimeError(result.stdout.decode(errors='replace') + result.stderr.decode(errors='replace'))
@@ -38,7 +41,7 @@ def wait_stopped(port):
     raise AssertionError('Service failed to stop')
 
 def cli(root, *args, success=True):
-    result=subprocess.run([str(root/'.venv/Scripts/python.exe'),str(root/'tools/workbench.py'),*map(str,args)],
+    result=subprocess.run([str(root/('.venv/Scripts/python.exe' if os.name=='nt' else '.venv/bin/python')),str(root/'tools/workbench.py'),*map(str,args)],
                           env={**os.environ,'PYTHONUTF8':'1'},capture_output=True,text=True,encoding='utf-8',timeout=90)
     if success and result.returncode:raise AssertionError(result.stdout+result.stderr)
     if not success:
@@ -55,9 +58,78 @@ def scenario(root, folder, name, body, target, **extra):
     return path
 
 
+def verify_desk(root, port, work):
+    token=request(port,'/bootstrap')['token']
+    workspace=request(port, '/desk')
+    assert any(c['id']=='Q1' for c in workspace['cards'])
+    assert not workspace['cards'][0]['alerts']
+    assert cli(root,'desk','ask','Q1')['observation']
+    prefs={'language':'日本語','notes_language':'English','ui':'en','categories':'模型,Stats',
+           'writing_style':'Concise','discipline':'ml','methods':'pilot,counter','save_policy':'progress','discussion':'draft','roles':'team','mode':'deep','layout':'paper,question,experiment'}
+    request(port,'/desk',{'revision':workspace['revision'],'profile':prefs},'PUT',token)
+    assert 'Stats' in request(port,'/bootstrap')['directions']
+    for name in ['E1','E2']:
+        payload={'revision':request(port,'/desk')['revision'], 'card':{
+            'id':name, 'kind':'experiment','title':'Fictional comparison '+name,
+            'depends':['Q1'],'status':'checked','protocol':'test-1','split':'pilot',
+            'metric':'hits/total','inputs':'synthetic set','dataset_version':'v1',
+            'budget':'10 minutes','denominator':'all attempts','observation':'Synthetic result'}}
+        request(port,'/desk',payload,'PUT',token)
+    assert cli(root,'desk','compare','E1','E2')['matched']
+    assert cli(root,'desk','impact','Q1')['affected']==['E1','E2']
+    assert cli(root,'desk','review','E1','results')['independent'] is False
+    assert cli(root,'desk','handoff','E1')['language']=='日本語'
+    assert '13　' in request(port,'/guide')['text']
+    assert cli(root,'desk','policy','discussion')['record']=='draft'
+    assert cli(root,'desk','policy','readonly')['record']=='none'
+    assert cli(root,'desk','compare','E1','E2')['difference_second_minus_first'] is None
+    result=cli(root,'desk','compare','Rank-A','Rank-B')
+    assert result['raw_results_verified'] and result['difference_second_minus_first']==0.25
+    graph=request(port,'/bootstrap')
+    assert {'Rank-A','Rank-B','E1','E2'} <= {e['id'] for e in graph['activities']}
+    assert any(e['id']=='Rank-A' and 'retrieval' in e['topic_ids'] for e in graph['research']['experiments'])
+    def task(action,ok=True,**fields):
+        path=work/(action+'.json')
+        path.write_text(json.dumps({'id':'T-1',**fields},ensure_ascii=False),encoding='utf8')
+        return cli(root,'task',action,'--input',path,success=ok)
+    report='03_证据归档/demo-result.txt'
+    sheet=task('assign',owner='lead',worker='reader',model='offline fixture',goal='Check rate',
+               inputs=['03_证据归档/Rank-A.csv'],outputs=[report],criteria=['rate'],limits='4 cases',boundary='one report')
+    assert sheet['revision']==1 and 'inputs' in cli(root,'task','brief','T-1')
+    receipt={'worker':'reader','model_observed':'simulated','checks':'manual fixture','limits':'synthetic'}
+    (root/'site'/report).write_text('check denominator',encoding='utf8')
+    task('submit',revision=1,results={'rate':'FAIL'},**receipt)
+    task('review',ok=False,reviewer='lead',decision='accept',revision=2,reason='unchecked',verification='none')
+    task('review',reviewer='lead',decision='rework',revision=2,reason='include denominator')
+    assert 'denominator' in cli(root,'task','brief','T-1')['feedback']
+    (root/'site'/report).write_text('2/4',encoding='utf8')
+    task('submit',revision=3,results={'rate':'PASS'},**receipt)
+    accepted=task('review',reviewer='lead',decision='accept',revision=4,reason='verified',verification='2 of 4')
+    assert accepted['state']=='accepted' and accepted['versions_match']
+    assert cli(root,'desk','ask','T-1')['task']['state']=='accepted'
+    capture=work/'idea.json'
+    capture.write_text(json.dumps({'revision':request(port,'/desk')['revision'],'capture':{
+        'mode':'discussion','id':'draft-01','topic':'retrieval','title':'Pilot design','hypothesis':'Question difficulty may matter'}}),encoding='utf8')
+    assert cli(root,'desk','capture','--input',capture)['status']=='saved'
+    assert cli(root,'desk','ask','draft-01')['status']=='draft'
+    project=work/'ResearchProject'
+    cli(root,'agents','--dest',project)
+    cli(root,'agents','--dest',project,success=False)
+    for file in ['AGENTS.md','CLAUDE.md','GEMINI.md','.cursor/rules/research.mdc',
+                 '.agents/skills/research-flow/SKILL.md','CHAT.md']:
+        text=(project/file).read_text(encoding='utf8')
+        assert '日本語' in text and 'Synthetic result' not in text
+    assert json.loads((project/'.agents/skills/research-flow/binding.json').read_bytes())['site']==str((root/'site').resolve())
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for asset in ['desk/','desk/design.js','desk/desk.js','desk/desk.css','labels.js']:
+        with opener.open(f'http://127.0.0.1:{port}/app/'+asset) as response:
+            assert response.status==200 and response.read()
+    print('PASS: research desk, EN UI, Japanese AI + English notes, categories, handoff, comparisons, review, AGENTS/Claude/Gemini/Cursor/Skill/chat exports.')
+
+
 def verify(archive, keep=None):
-    if sys.platform != 'win32':
-        raise RuntimeError('Release smoke test requires Windows')
+    if not __debug__:
+        raise RuntimeError('Run verification with assertions enabled')
     archive = archive.resolve()
     with zipfile.ZipFile(archive) as z:
         assert z.testzip() is None
@@ -172,6 +244,7 @@ def verify(archive, keep=None):
                 assert json.loads((work/'my-research/binding.json').read_text(encoding='utf-8'))['installation']==str(a.resolve())
                 assert (work/'my-research/references/customize.md').is_file()
                 assert (work/'my-research/references/library-check.md').is_file()
+                verify_desk(a, p, work)
                 # Actual HTTP prose and navigation, not just files on disk.
                 opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
                 with opener.open(result['url']) as response: html=response.read().decode('utf-8')
@@ -186,7 +259,15 @@ def verify(archive, keep=None):
                 cli(b,'init','--site',restored,'--port',q)
                 entry(b,'start',q)
                 restored_boot=request(q,'/bootstrap')
-                assert len(restored_boot['papers'])==2 and len(restored_boot['research']['topics'])==2
+                saved_desk=request(q,'/desk')
+                assert saved_desk['profile']['language']=='日本語'
+                assert cli(b,'task','show','T-1')['versions_match']
+                assert cli(b,'desk','audit','Rank-B')['value']==0.75
+                assert saved_desk['tasks'][0]['state']=='accepted'
+                assert cli(b,'desk','handoff','E2')['card']['observation']=='Synthetic result'
+                cli(b,'agents','--dest',work/'RestoredProject')
+                assert str(restored.resolve())==json.loads((work/'RestoredProject/.agents/skills/research-flow/binding.json').read_bytes())['site']
+                assert len(restored_boot['papers'])==2 and len(restored_boot['research']['topics'])==6
                 assert request(q,'/records/project/release-project')['data']==project['data']
                 for saved in [note,ann,excerpt,discussion]:assert request(q,'/records/'+saved['kind']+'/'+saved['id'])['data']==saved['data']
                 assert cli(b,'check-library','--manifest',library_manifest,'--baseline',library_before)['status']=='structural-pass'
@@ -197,6 +278,8 @@ def verify(archive, keep=None):
                 assert (restored/'02_个人科研梳理/验收主题.md').read_bytes()==original
                 blank=Path(tmp)/'空白 D';cli(b,'init','--site',blank,'--mode','blank','--port',q)
                 entry(b,'start',q)
+                assert not request(q,'/desk')['cards']
+                assert not request(q,'/desk')['profile']['language']
                 empty=request(q,'/bootstrap');assert not empty['papers'] and not empty['research']['topics'] and not empty['records']
                 print('PASS: clean ZIP, offline installs, save/restart/restore, topic/process, linked paper/project, library audit and missing-paper rejection, context, no-write preflight, generic/personalized skill, complete backup/restore, reinstall preservation, blank space.')
             finally:
@@ -205,7 +288,7 @@ def verify(archive, keep=None):
                     wait_stopped(port)
     return {'status': 'passed', 'version': manifest['version'], 'files': len(expected),
             'zip_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(), 'python': sys.version.split()[0],
-            'artifacts':str(keep) if keep else None,'limits':['同一台 Windows 电脑的隔离目录；未验收第二台物理电脑','Skill 文件与绑定及工具闭环已验收；不等于所有 AI 助手的行为保证']}
+            'artifacts':str(keep) if keep else None,'limits':[f'Local isolated installations on {sys.platform}','Skill 文件与绑定及工具闭环已验收；不等于所有 AI 助手的行为保证']}
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(); parser.add_argument('archive', type=Path);parser.add_argument('--keep',type=Path)

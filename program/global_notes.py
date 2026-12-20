@@ -35,7 +35,7 @@ def install_global_notes(app, catalog, store):
                 if len(route)>=3:
                     doc=catalog.docs.get(route[2]) if route[1]=='doc' else next((d for d in catalog.docs.values() if d.get('paper_id')==route[2]),None)
                     if doc:path=catalog.root/doc['path']
-            data['source_path']=str(path) if path else ''
+            data['source_path']=path.relative_to(catalog.root).as_posix() if path else ''
             data['source_version']=hashlib.sha256(path.read_bytes()).hexdigest() if path else ''
         return store.save('excerpt',key,data,body.get('expected_revision'),body.get('expected_hash',''))
 
@@ -49,6 +49,10 @@ def install_global_notes(app, catalog, store):
               '区分作者原文、你的解释与未知。材料不够时明确指出；不要猜测，也不要自动标记用户已理解。',
               '上下文是批注时快照，不代表当前页面或已读取全文。表格/公式提取可能丢失布局，请按来源核对。',
               '回填时按批注编号给出讨论摘录；用户的理解由用户填写。','']
+        from desk import read
+        prefs = read(catalog.root)['profile']
+        if prefs['language'] or prefs['notes_language'] or prefs['writing_style']:
+            text.insert(0, json.dumps({k:prefs[k] for k in ('language','notes_language','writing_style')}, ensure_ascii=False))
         for identity in ids:
             r=byid[identity]; d=r['data']
             source=d.get('source') or '/app/#/doc/'+d['doc_id']

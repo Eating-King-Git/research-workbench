@@ -48,6 +48,10 @@ def page(title, body):
     return '<!doctype html><!-- research-workbench-publish v1 --><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + html.escape(title) + '</title><link rel="stylesheet" href="/app/style.css"><script src="/app/global_notes.js" defer></script><main class="pub-page"><nav><a href="/app/">科研工作台</a> · <a href="/app/#/topics">研究主题</a> · <a href="/site/recent.html">近期文档</a> · <a href="/app/#/help">使用说明</a></nav>' + body + '</main></html>'
 
 
+def write_snapshot(path, snapshot):
+    put(path, 'window.WORKBENCH_SNAPSHOT=' + json.dumps(snapshot, ensure_ascii=False) + ';\n')
+
+
 def sync(root):
     """Rebuild owned navigation from all three indexes; never change topic bodies."""
     import publish
@@ -81,8 +85,9 @@ def sync(root):
             put(dest, data)
         catalog = Catalog(root, EmptyStore())
         snap = catalog.snapshot()
-        put(publish.site_path(root, root / REQUIRED[-1], '离线目录'),
-            'window.WORKBENCH_SNAPSHOT=' + json.dumps(snap, ensure_ascii=False) + ';\n')
+        import desk
+        snap['directions'] = desk.categories(desk.read(root)['profile'], catalog)
+        write_snapshot(publish.site_path(root, root / REQUIRED[-1], '离线目录'), snap)
     return {'status': 'complete', 'skipped': [], 'warnings': [], 'changed': [x[0].relative_to(root).as_posix() for x in outputs]}
 
 
@@ -134,7 +139,7 @@ def _initialize(root, mode='blank'):
         with tempfile.TemporaryDirectory() as tmp:
             body = Path(tmp) / 'body.md'
             body.write_text('# 怎样比较两种方法\n\n这是虚构教学主题，不是真实研究结果。\n\n当前问题：怎样避免把输入差异当成方法收益？\n\n先保持输入和评价标准一致，再记录结果。尚未开展实验。\n', encoding='utf-8')
-            manifest = {'topic_id':'fair-comparison','title':'怎样比较两种方法（虚构主题）','body':body.name,
+            manifest = {'topic_id':'fair-comparison','title':'方法比较','body':body.name,
                         'target':'02_个人科研梳理/公平比较.md','sources':['虚构教学案例'], 'expected_sha256':None,
                         'state':{'question':'怎样公平比较两种方法？','conclusions':'需要保持输入和评价标准一致。','unknowns':'没有实验结果。','next_step':'阅读示例卡并写下一个问题。','evidence':'虚构教学资料','authorization':'仅演示记录，不启动实验。'}}
             put(Path(tmp) / 'manifest.json', manifest)
@@ -145,6 +150,15 @@ def _initialize(root, mode='blank'):
             if code: raise ValueError('演示主题初始化失败：' + captured.getvalue())
         put(root / '01_工作接续/研究关联.json', {'documents':[{'path':'05_文献阅读/阅读卡/示例阅读卡.md','topic_ids':['fair-comparison']}], 'papers':[], 'experiments':[], 'focus_topic_ids':['fair-comparison']})
         sync(root)
+        import desk
+        desk.update(root, {'revision': 0, 'card': {
+            'id':'Q1', 'kind':'question', 'title':'怎样公平比较两种方法？ / A fair comparison',
+            'topic':'fair-comparison', 'observation':'比较两种方法时，应使用相同的输入和评价标准。',
+            'hypothesis':'统一输入后，观察到的差异可能缩小。', 'limits':'教学示例，尚无实测结果。',
+            'next':'先列出两种方法的输入和指标。', 'status':'checked',
+            'source':'05_文献阅读/阅读卡/示例阅读卡.md', 'locator':'公平比较 · §2'}})
+        import demo
+        demo.populate(root)
     return {'status': 'initialized', 'mode': mode, 'site': str(root)}
 
 

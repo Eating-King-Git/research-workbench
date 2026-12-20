@@ -50,7 +50,7 @@ jobs:
         run: |
           .venv/Scripts/python.exe tools/build_release.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $releaseZip = Get-ChildItem dist/ResearchWorkbench-*-windows-x64.zip | Select-Object -First 1
+          $releaseZip = Get-ChildItem dist/ResearchWorkbench-*-offline.zip | Select-Object -First 1
           .venv/Scripts/python.exe tools/verify_release.py $releaseZip.FullName
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7

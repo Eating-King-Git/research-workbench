@@ -11,6 +11,10 @@ from reading_pages import readable_response
 import argparse, json, os, secrets, time, uuid
 
 BASE=Path(__file__).resolve().parent
+import sys
+sys.path.insert(0, str(BASE.parent / 'tools'))
+import agents_bundle, desk, publish
+
 VERSION=(BASE.parent/'VERSION.txt').read_text(encoding='utf-8').strip()
 
 def create_app(site_root,data_root=None,test_mode=False):
@@ -50,6 +54,7 @@ def create_app(site_root,data_root=None,test_mode=False):
     async def conflict_handler(request,e):
         return JSONResponse({'error':'记录已在另一个页面或操作中更新。你的草稿仍保留，请比较后合并。','current':e.current},409)
 
+    @app.exception_handler(publish.PublishError)
     @app.exception_handler(ValueError)
     async def value_handler(request,e):
         return JSONResponse({'error':str(e)},400)
@@ -71,11 +76,54 @@ def create_app(site_root,data_root=None,test_mode=False):
         server.should_exit=True
         return {'stopping':True}
 
+    @app.get('/api/desk')
+    def dashboard():
+        return desk.snapshot(root)
+
+    @app.put('/api/desk')
+    async def save_card(request:Request):
+        return desk.update(root, await request.json())
+
+    @app.get('/api/desk/query')
+    def query(mode:str, term:str='', other:str=''):
+        return desk.query(root, mode, term, other)
+
+    @app.post('/api/desk/agents')
+    def agents():
+        return Response(agents_bundle.archive(root, desk.read(root)['profile']),
+                        media_type='application/zip',
+                        headers={'Content-Disposition':'attachment; filename=ResearchProject.zip'})
+
+    @app.get('/api/guide')
+    def guide():
+        return {'text':(BASE.parent/'docs/科研使用经验.md').read_text(encoding='utf8')}
+
     @app.get('/api/bootstrap')
     def bootstrap():
         catalog.ensure()
         records=store.all()
-        return {'token':token,'version':VERSION,'test_mode':test_mode,'papers':catalog.all_papers(),'state':catalog.state,'activities':catalog.activities,'directions':list(catalog.directions.values()),'indexed_at':catalog.indexed_at,'document_count':len(catalog.docs),'records':records,'research':catalog.research(),'docs':[{k:d[k] for k in ['id','title','path','status','kind','updated','paper_id']} for d in catalog.docs.values()]}
+        view=desk.snapshot(root)
+        profile=view['profile']
+        graph=catalog.research()
+        entries=[]
+        by_path={d['path']:d['id'] for d in catalog.docs.values()}
+        for c in view['cards']:
+            if c['kind']!='experiment':continue
+            path=c['source']
+            row={'id':c['id'],'card':c['id'],'name':c['title'],'status':c['status'],
+                 'result':('待复核 / Review needed' if c['alerts'] else c['observation']),
+                 'boundary':'' if c['alerts'] else c['limits'],'doc_id':by_path.get(path),
+                 'report':path if path in by_path else '', 'topic_ids':sorted(set(graph['doc_topics'].get(path,[]))|({c['topic']} if c['topic'] else set()))}
+            entries.append(row)
+            if row['report']:
+                refs=graph['doc_experiments'][path]
+                if c['id'] not in refs: refs.append(c['id'])
+        keys={e['id'] for e in entries}
+        graph['experiments']=entries+[e for e in graph['experiments'] if e['id'] not in keys and not(e.get('historical') and e['id'][7:] in keys)]
+        activities=entries+[e for e in catalog.activities if str(e['id']) not in keys]
+        papers=catalog.all_papers()
+        directions=desk.categories(profile,catalog)
+        return {'ui':profile['ui'],'token':token,'version':VERSION,'test_mode':test_mode,'papers':papers,'state':catalog.state,'activities':activities,'directions':directions,'indexed_at':catalog.indexed_at,'document_count':len(catalog.docs),'records':records,'research':graph,'docs':[{k:d[k] for k in ['id','title','path','status','kind','updated','paper_id']} for d in catalog.docs.values()]}
 
     @app.get('/api/docs/{key}')
     def get_doc(key):
@@ -183,6 +231,9 @@ if __name__=='__main__':
     if os.name=='nt':
         import msvcrt
         msvcrt.locking(lock_file.fileno(),msvcrt.LK_NBLCK,1)
+    else:
+        import fcntl
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=args.port,access_log=False))
     app.state.server=server
     server.run()

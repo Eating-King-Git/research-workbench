@@ -1,15 +1,17 @@
-# 通过交流定制 Skill
+# 通过交流定制 / Customize through conversation
 
-只有用户需要个性化时进入此流程。通用版可以直接用，不强制问卷。
+Use the user's language. Ask only for preferences that affect their workflow. Offer the defaults for a quick start. Ask about their research area and role, goals, preferred conversation and note languages, organization and writing style, when to record progress, tasks requiring confirmation and preferred library categories. Show a concrete example of how a discussion will be recorded. Await the user's choices before changing them.
 
-结合已有信息，询问会影响工作方式的缺项：研究或学习任务；按主题、项目还是文献组织；明确要求才保存还是实质进展主动保存；记录的详略和写作习惯；本人必须确认的事项。一次集中问少量问题，用具体例子帮助选择，不让用户回答已知信息。
+在安装目录里，Windows 用 .venv/Scripts/python.exe -X utf8 tools/workbench.py，macOS/Linux 用 sh workbench.sh，下文简写为 WB。首次使用由 START-HERE.md 指引安装。
 
-先用普通语言展示拟采用的流程及触发条件。用户认可后生成个人版本；若用户已经明确批准具体偏好，不重复确认。研究结论真实性、版本冲突保护、用户数据边界不是可关闭的偏好。偏好不能覆盖用户后续“先讨论”的指令，也不能把记录扩展为训练、付费或公开授权。
+1. Run WB info and verify the workspace. WB desk profile returns current preferences and revision. Keep personal details local. Do not put study data, tokens or passwords into preferences.
+2. Save only the requested changes with WB desk save --input prefs.json. Example below. Replace the revision with the actual number you read. String fields allow up to 3000 characters. Use ui zh or en, mode standard or deep, roles solo or team, save_policy explicit, milestone or progress. The layout is an ordered, comma-separated subset of question,experiment,paper,tool,decision. Language and notes_language allow any language name. Empty values follow the user.
 
-将已确认偏好写成 profile.json，允许字段均为字符串：purpose、organization、save_policy、writing_style、confirmation、extra_preferences，每项最多3000字符。规则具体到会改变操作的选择，不重复工具说明，不填用户真实研究资料。
+```json
+{"revision":0,"profile":{"ui":"en","language":"中文","notes_language":"English","purpose":"graduate student","organization":"by topic","save_policy":"explicit","goals":"Literature review","writing_style":"short with quotations","confirmation":"ask before archiving","extra_preferences":"","categories":"Methods,Surveys","layout":"question,paper,experiment","mode":"deep","roles":"solo"}}
+```
 
-通过 `PY WB skill --dest <新技能目录> --name <独立小写名称> --profile <profile.json>` 生成完整副本及本机绑定。通用版使用相同命令但省略 --profile。dest 必须不存在，不能覆盖用户已有同名技能。需要被助手发现时，按该助手当前技能目录规则安装；用户授权安装后可以放入该目录，但不要修改其他技能或全局指令。
+Optional settings are independent. Choose discipline from general, ml, materials, engineering, social, learning. Use methods as a comma-separated subset of counter, reuse, pilot, teach, review, pair. Default is empty. The optional author notes in docs/科研使用经验.md are advice. Ask which methods to adopt. Store discipline-specific checks in protocol_notes. For substantive discussion drafts set both save_policy to progress and discussion to draft. Otherwise use discussion pause. Keep defaults when the user has not chosen. Explicit no-save always wins.
 
-新 Skill 保留公共工具接口，个人偏好放独立段落与 profile.json；升级时重新生成候选并比较，不能覆盖自定义修改。检查生成文件中没有占位内容，引用文件存在，绑定指向正确实例。
-
-验证至少三种情况：正常讨论何时保存；用户说“先讨论”时不写；新聊天按主题和过程继续。用虚构材料在隔离演示库操作，不能为了测试改变真实研究结论。结构检查与真实 AI 行为测试分开报告；未做独立聊天验证时如实说明。
+3. Read WB desk profile again. Run WB agents --dest NEW_FOLDER to create a new project containing the personalized Skill, assistant instructions and CHAT.md. Check the resulting binding against WB info. Keep exports private and preserve the previous project for comparison. For only a Skill use WB skill --dest NEW_FOLDER --profile profile.json, supplying just the inner profile object. Keep the generated name and folder consistent for installation.
+4. 测试只读讨论、保存后读回及新聊天继续。明确暂停保存时不写。偏好不能代替执行授权。用户修改偏好后可重新导出，保留自行修改的旧版本用于比较。

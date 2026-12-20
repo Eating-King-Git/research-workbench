@@ -35,12 +35,13 @@ def build(output):
     manifest = {'version': version, 'files': [{'path': p, 'bytes': len(v), 'sha256': hashlib.sha256(v).hexdigest()} for p, v in sorted(payload.items())]}
     payload['MANIFEST.json'] = json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode('utf-8')
     output.mkdir(parents=True, exist_ok=True)
-    path = output / f'ResearchWorkbench-{version}-windows-x64.zip'
+    path = output / f'ResearchWorkbench-{version}-offline.zip'
     with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for name, raw in sorted(payload.items()):
             info = zipfile.ZipInfo('ResearchWorkbench/' + name, date_time=(2026, 11, 20, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
+            info.create_system = 3
+            info.external_attr = (0o755 if name.endswith('.sh') else 0o644) << 16
             z.writestr(info, raw, compresslevel=9)
     checksum = hashlib.sha256(path.read_bytes()).hexdigest()
     path.with_suffix('.zip.sha256').write_text(checksum + '  ' + path.name + '\n', encoding='ascii')

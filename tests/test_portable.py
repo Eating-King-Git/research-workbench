@@ -25,7 +25,7 @@ class PortableTests(unittest.TestCase):
     def test_blank_demo_and_repeat_init_preserve_user_content(self):
         self.assertEqual(space.read(self.site/'05_文献阅读/文献元数据.json'),[])
         demo=self.base/'demo';space.initialize(demo,'demo')
-        self.assertEqual(len(space.read(demo/'topics.json')['topics']),1)
+        self.assertEqual(len(space.read(demo/'topics.json')['topics']),5)
         self.assertEqual(len(space.read(demo/'05_文献阅读/文献元数据.json')),1)
         (demo/'用户.txt').write_text('keep',encoding='utf-8')
         before=space.inventory(demo);space.initialize(demo,'blank')

@@ -133,17 +133,31 @@ class Catalog:
         if not terms: return {'results':[],'total':0,'indexed_at':self.indexed_at}
         candidates=[]
         if scope=='archive':
-            raw=json.loads((self.root/'04_材料索引/材料索引.json').read_text(encoding='utf-8'))
+            archive_index = self.root/'04_材料索引/材料索引.json'
+            raw = json.loads(archive_index.read_text(encoding='utf-8')) if archive_index.is_file() else []
             for r in raw:
                 text=' '.join(str(r.get(k,'')) for k in ['relative_source','source','category','status'])
                 if all(t in text.casefold() for t in terms):
                     candidates.append({'title':r.get('relative_source') or r.get('source'),'heading':r.get('category',''),'text':text,'anchor':'','url':'/site/'+quote(r['archive']) if r.get('archive') else None,'status':'历史清单快照','kind':'材料路径','updated':r.get('updated','')})
         else:
             chunks=self.chunks.copy()
+            if (self.root/'07_个人记录/desk/workspace.json').exists():
+                import desk
+                for item in desk.snapshot(self.root)['cards']:
+                    text = '' if item['alerts'] else '\n'.join(item[k] for k in ('observation','limits','next'))
+                    chunks.append({'id':None,'paper_id':None,'url':'/app/desk/#card/'+quote(item['id']),
+                                   'title':item['id']+' · '+item['title'],'heading':item['topic'],
+                                   'text':text,'status':'待复核' if item['alerts'] else '已核对',
+                                   'kind':'研究卡片','updated':item['updated'][:10]})
             for r in self.store.all():
                 if r['kind']=='project':
                     d=r['data']
                     chunks.append({'id':None,'paper_id':None,'url':'#/project/'+r['id'],'title':d['title'],'heading':'项目方案与进展','text':'\n'.join(d.get(k,'') for k in ['goal','requirements','plan','progress','decisions','deliverables','next_step']),'anchor':'','status':d.get('status','待明确'),'kind':'项目','updated':r['updated_at'][:10]})
+                if r['kind']=='excerpt' and r['data'].get('status')!='已收起':
+                    d=r['data']
+                    chunks.append({'id':None,'paper_id':None,'url':d['source'],'title':d['title'],
+                                   'heading':'选文批注','text':'\n'.join(d.get(k,'') for k in ('quote','question','answer','understanding')),
+                                   'status':d['status'],'kind':'全站批注','updated':r['updated_at'][:10]})
                 if r['kind']=='annotation' and not r['data'].get('archived'):
                     d=r['data'];doc=self.docs.get(d['doc_id'])
                     chunks.append({'id':d['doc_id'],'paper_id':d.get('paper_id'),'url':'#/doc/'+d['doc_id']+'?annotation='+r['id'],'title':d['doc_title']+' · 原文批注','heading':d.get('section_title','原文批注'),'text':'\n'.join(d.get(k,'') for k in ['quote','question','answer','understanding']),'anchor':'','status':d['status'],'kind':'原文批注','updated':r['updated_at'][:10]})

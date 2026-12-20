@@ -1,28 +1,10 @@
 """User/agent entrypoint: one installed app, configurable independent spaces."""
 from pathlib import Path
-import argparse, contextlib, hashlib, io, json, os, re, shutil, sys
+import argparse, hashlib, json, os, sys
 import space
-
-
-def skill_export(destination, name='research-flow', profile=None):
-    if not re.fullmatch(r'[a-z][a-z0-9-]{0,62}', name) or name.endswith('-') or '--' in name: raise ValueError('Skill 名称须为小写字母、数字和连字符，不以连字符结尾、不用连续连字符')
-    destination = Path(destination).resolve()
-    if destination.exists(): raise ValueError('Skill 目标已存在，拒绝覆盖；请选择新目录并比较后再替换')
-    data = space.read(profile) if profile else {}
-    allowed = {'purpose','organization','save_policy','writing_style','confirmation','extra_preferences'}
-    if not isinstance(data,dict) or set(data)-allowed or any(not isinstance(v,str) or len(v)>3000 for v in data.values()):
-        raise ValueError('个性化配置字段或长度不符合说明')
-    shutil.copytree(space.ROOT / 'skills/research-flow', destination)
-    entry = destination / 'SKILL.md'
-    text = entry.read_text(encoding='utf-8').replace('name: research-flow\n','name: '+name+'\n',1)
-    if data: text += '\n## 个人协作偏好\n\n' + '\n\n'.join('**'+k+'**\n\n'+v for k,v in data.items()) + '\n'
-    entry.write_text(text, encoding='utf-8')
-    space.put(destination/'binding.json', {'schema_version':1,'installation':str(space.ROOT),'config':str(space.ROOT/'workbench.json'),
-                                          'workbench_version':(space.ROOT/'VERSION.txt').read_text().strip()})
-    if data: space.put(destination/'profile.json',data)
-    return {'status':'exported','skill':str(destination),'name':name,'personalized':bool(data),
-            'next':'将此目录放入所用助手的技能目录，按该助手方式重新加载；未自动修改全局技能。'}
-
+from agents_bundle import export_directory, project, skill_export
+import desk
+import publish
 
 def link(root, target, topic, expected):
     import publish
@@ -62,6 +44,19 @@ def main(argv=None):
     q=sub.add_parser('backup');q.add_argument('--output',required=True)
     q=sub.add_parser('restore');q.add_argument('--archive',required=True);q.add_argument('--target',required=True)
     q=sub.add_parser('skill');q.add_argument('--dest',required=True);q.add_argument('--name',default='research-flow');q.add_argument('--profile')
+    q=sub.add_parser('desk')
+    q.add_argument('mode', choices=['profile','list','ask','deep','handoff','impact','compare',
+                                    'protocol','tools','tool-check','paper','history','review','save','capture','resume','audit','policy','paper-preview','paper-history'])
+    q.add_argument('term', nargs='?', default='')
+    q.add_argument('other', nargs='?', default='')
+    q.add_argument('--input')
+    q.add_argument('--limit', type=int, default=5)
+    q=sub.add_parser('task')
+    q.add_argument('operation',choices=['assign','submit','review','show','brief'])
+    q.add_argument('key',nargs='?')
+    q.add_argument('--input')
+    q=sub.add_parser('agents')
+    q.add_argument('--dest', required=True)
     args=p.parse_args(argv)
     cfg=space.config();root=space.site_path(cfg)
     if args.action=='init':
@@ -71,6 +66,27 @@ def main(argv=None):
         result=space.initialize(newroot,args.mode)
         relative=os.path.relpath(newroot,space.ROOT) if newroot.drive==space.ROOT.drive else str(newroot)
         space.put(space.ROOT/'workbench.json',{'schema_version':1,'site':relative,'port':args.port,'mode':space.read(newroot/space.MARKER)['mode']})
+    elif args.action=='task':
+        import flow
+        if not (root/space.MARKER).is_file():raise ValueError('Initialize a workspace first')
+        result=flow.task(root,args.operation,space.read(args.input) if args.input else {'id':args.key})
+    elif args.action in ('desk','agents'):
+        if not (root/space.MARKER).is_file():
+            raise ValueError('Initialize your workspace first')
+        if args.action=='agents':
+            prefs=desk.read(root)['profile']
+            path=export_directory(args.dest, lambda p: project(p, root, prefs))
+            result={'status':'exported','project':str(path)}
+        elif args.mode=='capture':
+            if not args.input: raise ValueError('Missing --input')
+            draft=space.read(args.input)
+            if not isinstance(draft,dict) or set(draft)!={'capture','revision'}:raise ValueError('Need capture and revision')
+            result=desk.update(root,draft)
+        elif args.mode=='save':
+            if not args.input: raise ValueError('Missing --input')
+            result=desk.update(root, space.read(args.input))
+        else:
+            result=desk.query(root, args.mode, args.term, args.other, args.limit)
     elif args.action=='check-library':
         import check_library
         endpoint=root/'07_个人记录/.runtime/endpoint.json'
@@ -118,7 +134,7 @@ def main(argv=None):
     elif args.action in ('info','check'):
         result={'status':'ready' if root.exists() else 'not-initialized','installation':str(space.ROOT),'site':str(root),'port':cfg['port'],
                 'url':f"http://127.0.0.1:{cfg['port']}/app/",'version':(space.ROOT/'VERSION.txt').read_text().strip(),
-                'mode':cfg['mode'],'python':str(space.ROOT/'.venv/Scripts/python.exe')}
+                'mode':cfg['mode'],'python':str(space.ROOT/('.venv/Scripts/python.exe' if os.name=='nt' else '.venv/bin/python'))}
         if args.action=='check':
             from catalog import Catalog
             class EmptyStore:
@@ -133,5 +149,5 @@ def main(argv=None):
 
 if __name__=='__main__':
     try:raise SystemExit(main())
-    except (OSError,ValueError,RuntimeError,KeyError) as e:
+    except (OSError,ValueError,RuntimeError,KeyError,publish.PublishError) as e:
         print(json.dumps({'status':'error','error':str(e)},ensure_ascii=False),file=sys.stderr);raise SystemExit(1)

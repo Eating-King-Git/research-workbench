@@ -79,7 +79,7 @@ def reference(value, origin, parent=''):
     return unquote(url.path[6:]), unquote(url.fragment)
 
 
-def check(root, manifest, before, get, origin='http://127.0.0.1:8765'):
+def check(root, manifest, before, get, origin='http://127.0.0.1:8767'):
     """get(path) returns bytes and is restricted to GET by the CLI transport."""
     root = Path(root).resolve()
     boot = json.loads(get('/api/bootstrap'))
@@ -203,7 +203,7 @@ def check(root, manifest, before, get, origin='http://127.0.0.1:8765'):
 def run(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--site', required=True)
-    parser.add_argument('--base-url', default='http://127.0.0.1:8765')
+    parser.add_argument('--base-url', default='http://127.0.0.1:8767')
     parser.add_argument('--manifest')
     parser.add_argument('--baseline')
     parser.add_argument('--capture-baseline', action='store_true')

@@ -1,15 +1,10 @@
-科研工作台 1.4.0-beta.1 · 本地审阅候选版
+科研工作台 2.0.0-rc.1 ｜ Research Workbench
 
-需要 Windows x64 和标准 Python 3.13 x64。完整解压后：
-1. 首次安装.cmd：安装20个锁定离线依赖，选择空白或虚构演示、资料目录和端口。
-2. 启动工作台.cmd：自动打开浏览器；工作台“开始使用”提供引导。
-3. 停止工作台.cmd：关闭服务。关闭浏览器不等于停止服务。
+请先安装标准版 CPython 3.13（含 venv、pip），完整解压到可写目录。
+Windows 双击“首次安装.cmd”，首次体验选择 2 虚构演示，再双击“启动工作台.cmd”。
+macOS / Linux 进入解压目录，依次运行 sh workbench.sh install 和 sh workbench.sh start。
 
-配置科研空间.cmd：选择资料库，也可生成本机绑定的通用 Skill。
-完整备份.cmd / 恢复完整备份.cmd：先停止服务，备份到库外或恢复到新目录。
-
-配套 Skill 可直接用，也可让本地 AI 沟通需求后生成个人版本。
-请把“安装与论文归档提示词.txt”交给能操作本机文件与命令的助手。
-程序无内置模型，不需要在工作台填写 API 密钥；AI 助手本身的联网和账号由使用者安排。
-
-现有个人资料不会随开源示例分发。不要把自己的 site、备份或 skills-local 上传公共仓库。
+在“偏好与 AI”设置语言、学科、分类、记录习惯和协作方式，保存后下载个人协作项目。
+打开 Q1，试着做批注，再点“交给 AI 继续”。正式使用前停止服务，配置新的空白资料库。
+迁移资料请使用完整备份和恢复。程序升级请解压到新目录，重新导出项目规则和 Skill。
+中英文说明见 START-HERE.md。English instructions and help for your AI assistant are in START-HERE.md.

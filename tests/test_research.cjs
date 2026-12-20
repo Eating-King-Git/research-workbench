@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
-const sandbox={document:{addEventListener(){}},location:{origin:'http://127.0.0.1:8765'},URL,crypto:{randomUUID:()=> 'test'}};
+const sandbox={document:{addEventListener(){}},location:{origin:'http://127.0.0.1:8767'},URL,crypto:{randomUUID:()=> 'test'}};
 vm.createContext(sandbox);vm.runInContext(fs.readFileSync(__dirname+'/../program/static/research.js','utf8')+';this.R=Research;',sandbox);
 const data={papers:[{id:'paper-demo',name:'示例研究'}],docs:[{id:'doc-demo',path:'05_文献阅读/示例研究.md',paper_id:'paper-demo'}],
  research:{topics:[],experiments:[],doc_topics:{'05_文献阅读/示例研究.md':['demo']},paper_topics:{'paper-demo':['demo']}},

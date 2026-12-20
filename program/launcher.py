@@ -30,17 +30,17 @@ def main():
                     print('Workbench stopped. Personal records remain saved.');return
                 time.sleep(.15)
             raise RuntimeError('Shutdown requested, but the port is still responding. Check the service log.')
-        print('Workbench already running: '+base+'/app/');return
+        print('Workbench already running: '+base+'/app/desk/');return
     if args.stop:
         print('Workbench is not running.');return
     logs=root/'07_个人记录/.runtime';logs.mkdir(parents=True,exist_ok=True)
     with (logs/'service.log').open('ab') as stream:
-        proc=subprocess.Popen([sys.executable,str(Path(__file__).with_name('app.py')),'--root',str(root),'--port',str(args.port)],stdout=stream,stderr=stream,stdin=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW if sys.platform=='win32' else 0)
+        proc=subprocess.Popen([sys.executable,str(Path(__file__).with_name('app.py')),'--root',str(root),'--port',str(args.port)],stdout=stream,stderr=stream,stdin=subprocess.DEVNULL,start_new_session=sys.platform!='win32',creationflags=subprocess.CREATE_NO_WINDOW if sys.platform=='win32' else 0)
     for _ in range(60):
         try:
             live=request(base,'/api/health')
             if live.get('service')=='research-workbench' and Path(live['site_root']).resolve()==root:
-                print('Workbench ready: '+base+'/app/');return
+                print('Workbench ready: '+base+'/app/desk/');return
         except (urllib.error.URLError,TimeoutError,ValueError): pass
         if proc.poll() is not None: break
         time.sleep(.25)

@@ -47,7 +47,7 @@ const Research=(()=>{
     }).join(''):empty('这里会自动汇总关联文献和资料上的笔记与批注，不需要复制一份。');
   }
   function experimentList(items){
-    return items.length?items.map(e=>`<article class="searchresult"><h3>${e.doc_id?`<a href="#/doc/${esc(e.doc_id)}">${esc(e.name)}</a>`:esc(e.name)}</h3>${e.historical?'<span class="badge history">历史摘要</span>':''}${paragraphs(e.summary||e.result||'打开原记录查看实验依据和结果。')}${e.boundary?`<p class="meta">${esc(e.boundary)}</p>`:''}<div class="row">${(e.topic_ids||[]).map(id=>graph().topics.find(t=>t.topic_id===id)).filter(Boolean).map(topicLink).join(' · ')}</div></article>`).join(''):empty('尚无已关联的实验记录。计划不会自动显示为已完成实验。');
+    return items.length?items.map(e=>`<article class="searchresult"><h3>${e.card?`<a href="/app/desk/#card/${encodeURIComponent(e.card)}">${esc(e.card)} · ${esc(e.name)}</a>`:e.doc_id?`<a href="#/doc/${esc(e.doc_id)}">${esc(e.name)}</a>`:esc(e.name)}</h3>${e.historical?'<span class="badge history">历史摘要</span>':''}${paragraphs(e.summary||e.result||'打开原记录查看实验依据和结果。')}${e.boundary?`<p class="meta">${esc(e.boundary)}</p>`:''}<div class="row">${(e.topic_ids||[]).map(id=>graph().topics.find(t=>t.topic_id===id)).filter(Boolean).map(topicLink).join(' · ')}</div></article>`).join(''):empty('尚无已关联的实验记录。计划不会自动显示为已完成实验。');
   }
   function related(kind,id){
     const ids=topicIds(kind,id);
