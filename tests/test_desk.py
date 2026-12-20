@@ -4,6 +4,7 @@ import io
 import json
 import sys
 import unittest
+from unittest import mock
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +49,36 @@ class DeskTests(unittest.TestCase):
         self.save('d', depends=['p'], source='')
         self.save('q', depends=['d'], source='')
         self.assertFalse(desk.query(self.site,'ask','q')['alerts'])
+
+    def test_short_workspace_name_matches_long_name_for_state_and_sources(self):
+        # GitHub Windows runners can supply an 8.3 alias for the temp folder.
+        real = self.site.resolve()
+        alias = real.parent / 'WORKBE~1'
+        original = Path.resolve
+
+        def expand(path, *args, **kwargs):
+            if path.is_relative_to(alias):
+                path = real / path.relative_to(alias)
+            return original(path, *args, **kwargs)
+
+        with mock.patch.object(Path, 'resolve', expand):
+            self.assertEqual(desk.state_path(alias), desk.state_path(real))
+            self.assertEqual(desk.file_hash(alias, '04_材料索引/inputs.txt'),
+                             desk.file_hash(real, '04_材料索引/inputs.txt'))
+
+    def test_linked_workspace_and_redirected_subfolders_still_rejected(self):
+        root = self.site.resolve()
+        with mock.patch.object(desk.publish, 'is_link', side_effect=lambda p: p == root):
+            with self.assertRaises(ValueError):
+                desk.state_path(root)
+            with self.assertRaises(ValueError):
+                desk.safe_path(root, '04_材料索引/inputs.txt')
+        # A redirected child is invalid even when its destination is still inside the library.
+        with mock.patch.object(desk.publish, 'site_path', return_value=root / 'different'):
+            with self.assertRaises(ValueError):
+                desk.state_path(root)
+            with self.assertRaises(ValueError):
+                desk.safe_path(root, '04_材料索引/inputs.txt')
 
     def test_compare_and_tools(self):
         common = dict(kind='experiment', protocol='same', metric='hits/total', inputs='same set',

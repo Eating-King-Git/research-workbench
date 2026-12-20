@@ -48,12 +48,23 @@ def profile_values(values):
     return data
 
 
+def _workspace_root(root):
+    """Normalize Windows short names before comparing paths within the workspace."""
+    absolute = root.absolute()
+    resolved = absolute.resolve()
+    if publish.is_link(absolute) or (resolved != absolute and
+            any(publish.is_link(parent) for parent in absolute.parents)):
+        raise ValueError('Workspace must not use linked folders')
+    return resolved
+
+
 def safe_path(root, rel):
     part = PurePosixPath(rel)
     if not part.parts or part.is_absolute() or str(part) != rel or '\\' in rel or ':' in rel:
         raise ValueError('Use a relative workspace path / 请使用资料库相对路径')
     if any(x.startswith(('.', '07_')) or x.endswith((' ', '.')) for x in part.parts):
         raise ValueError('Private or invalid source path / 来源路径无效')
+    root = _workspace_root(root)
     resolved = publish.site_path(root, root / part, 'Source')
     if resolved != root / part:
         raise ValueError('Source must not use linked folders')
@@ -68,6 +79,7 @@ def file_hash(root, rel):
 
 
 def state_path(root):
+    root = _workspace_root(root)
     path = root / '07_个人记录' / 'desk' / 'workspace.json'
     if publish.site_path(root, path, 'Workspace') != path:
         raise ValueError('Workspace must not use linked folders')
