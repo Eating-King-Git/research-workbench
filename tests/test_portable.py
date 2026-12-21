@@ -37,7 +37,10 @@ class PortableTests(unittest.TestCase):
         from unittest.mock import Mock
         stop = Mock()
         stop.wait.side_effect = [False] * checks + [True]
-        with patch.object(space, 'site_path', return_value=site):
+        # Exercise the production path resolver, including Windows short temp paths.
+        configured = site.parent / '..' / site.parent.name / site.name
+        with patch.object(space, 'config', return_value={'site': str(configured)}):
+            self.assertEqual(space.site_path(), site.resolve())
             space.watch_index(Catalog(self.site, Mock()), stop, interval=0)
 
     def test_generated_files_recover_only_in_configured_space(self):
