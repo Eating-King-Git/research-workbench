@@ -25,7 +25,7 @@ function confirmDiscard(message){
 async function api(path,opts={}){
   if(!S.online)throw new Error('当前为静态阅读版。请启动本机工作台后保存。');
   let response;
-  try{response=await fetch('/api'+path,{...opts,headers:{'Content-Type':'application/json',...(opts.method&&opts.method!=='GET'?{'X-Workbench-Token':S.token}:{}),...opts.headers}});}catch(e){throw new Error('连接中断，内容未保存。请保留草稿，启动工作台后重新连接。');}
+  try{response=await fetch('/api'+path,{...opts,...(!opts.method||opts.method==='GET'?{signal:AbortSignal.timeout(20000)}:{}),headers:{'Content-Type':'application/json',...(opts.method&&opts.method!=='GET'?{'X-Workbench-Token':S.token}:{}),...opts.headers}});}catch(e){throw new Error('连接中断，内容未保存。请保留草稿，启动工作台后重新连接。');}
   let result;try{result=await response.json();}catch(e){throw new Error('服务返回异常，内容未确认保存。');}
   if(!response.ok){const error=new Error(result.error||result.detail||'操作失败');error.status=response.status;error.current=result.current;error.payload=result;throw error;}
   return result;
@@ -72,7 +72,14 @@ function filterLibrary(){
   $('#library-empty').innerHTML=papers.length?'':'<div class="empty">没有匹配论文。可以清空筛选，或用全文搜索查找卡片中的内容。</div>';
 }
 function newPaper(){return `<section class="panel" id="new-paper"><h2>收录一篇论文</h2><p class="muted">先保存原文和版本，其余信息可保持待核实。</p><form id="paper-form" class="taskform"><label class="field">完整题名<input name="title" required maxlength="500"></label><label class="field">原文网址<input name="url" type="url" placeholder="https://arxiv.org/…" required></label><div class="subgrid"><label class="field">所读版本<input name="version" placeholder="例如 arXiv v2"></label><label class="field">年份<input name="year" inputmode="numeric" maxlength="4"></label></div><label class="field">研究方向<select name="direction">${option('','暂不分类')}${S.data.directions.map(x=>option(x)).join('')}</select></label><label class="field">关注它的原因<textarea name="problem"></textarea></label><button ${!S.online?'disabled':''}>保存论文</button><div id="paper-feedback" role="status"></div></form></section>`;}
-async function getDoc(key){if(S.online)return api('/docs/'+key);return window.WORKBENCH_SNAPSHOT.docs[key];}
+async function getDoc(key){
+  if(!S.online)return window.WORKBENCH_SNAPSHOT.docs[key];
+  const entry=S.data.docs.find(d=>d.id===key);
+  const doc=await api('/docs/'+key);
+  if(!entry||doc.id!==key||entry.path!==doc.path||entry.source_hash!==doc.source_hash)
+    throw new Error('资料版本已变化，正在重新核对目录与正文。');
+  return doc;
+}
 function notesPanel(p,record){const d=record.data;return `<aside class="panel notes" id="notes">${S.currentDoc?Annotations.panel()+'<hr>':''}<h2>我的阅读记录</h2><p class="meta">助手核读：${esc(p.depth)}<br>你的阅读状态由你确认。</p><form id="notes-form"><label class="field">我的状态<select name="status">${STATES.map(x=>option(x,x,d.status||'待本人确认')).join('')}</select></label><label class="row"><input name="favorite" type="checkbox" ${d.favorite?'checked':''}> 收藏这篇论文</label><label class="field">我的理解<textarea name="understanding" placeholder="试着用自己的话解释…">${esc(d.understanding)}</textarea></label><label class="field">没懂的问题<textarea name="questions" placeholder="具体卡在哪一句、哪个图或步骤？">${esc(d.questions)}</textarea></label><label class="field">下次继续<textarea name="next_step" placeholder="下一次先做哪一件事？">${esc(d.next_step)}</textarea></label><label class="field">阅读位置<input name="location" value="${esc(d.location)}" placeholder="例如 §3.2 / PDF第5页"></label><div class="actions"><button id="save-notes" ${!S.online?'disabled':''}>保存记录</button><button type="button" class="secondary" data-action="export-draft">导出草稿</button></div><div id="save-state" class="save-state" role="status">${record.revision?'已保存 '+fmt(record.updated_at):'尚未保存个人记录'}</div><div id="save-error" role="alert"></div><div id="conflict-panel"></div></form></aside>`;}
 async function paperPage(key,section){
   const p=S.data.papers.find(p=>p.id===key);if(!p)throw new Error('这篇论文尚未收录。');S.currentPaper=p;S.noteBase=rec('reading',key);
@@ -129,7 +136,8 @@ async function route(){
     if(S.currentDoc)await Annotations.mount(S.currentDoc,params.get('annotation'));
     if(page==='search')await runSearch(params.get('q')||'',params.get('scope')||'curated');
     const section=params.get('section');if(section){const target=document.getElementById(section);if(target)target.scrollIntoView({block:'start'});}
-  }catch(e){if(serial===S.routeSerial)$('#app').innerHTML=`<section class="panel"><h1>暂时无法打开</h1><p class="notice error">${esc(e.message)}</p><a href="#/home">返回工作台</a></section>`;}
+    if(serial===S.routeSerial)recovery.ready();
+  }catch(e){if(serial!==S.routeSerial)return;recovery.failed();$('#app').innerHTML=`<section class="panel"><h1>暂时无法打开</h1><p class="notice error">${esc(e.message)}</p><a href="#/home">返回工作台</a></section>`;}
 }
 $('#app').addEventListener('input',e=>{if(e.target.closest('#notes-form,#task-form,#paper-form'))markDirty();if(e.target.id==='lib-q'){S.filters.q=e.target.value;filterLibrary();}});
 $('#app').addEventListener('change',async e=>{
@@ -173,4 +181,17 @@ document.addEventListener('click',async e=>{
 });
 window.addEventListener('beforeunload',e=>{if(S.dirty||Annotations.isDirty()){e.preventDefault();e.returnValue='';}});
 window.addEventListener('hashchange',async()=>{if(S.dirty||Annotations.isDirty()){const target=location.hash;window.history.replaceState(null,'',S.lastHash||'#/home');if(!await confirmDiscard('建议先保存或导出草稿，再离开当前页面。'))return;window.history.replaceState(null,'',target);S.dirty=false;}route();});
-(async()=>{try{await bootstrap();await route();}catch(e){$('#connection').textContent='未连接';$('#app').innerHTML=`<section class="panel"><h1>工作台暂时无法连接</h1><p>${esc(e.message)}</p><p>请运行“启动工作台.cmd”，然后刷新页面。</p><p>可在解压目录中查看“先看这里.txt”。</p></section>`;}})();
+const recovery=watchWorkbenchIndex({
+  version:()=>S.data?.index_id,
+  editing:()=>S.dirty||Annotations.isDirty()||!!$('#import-text')?.value||!!S.preview,
+  retry:startReader
+});
+async function startReader(){
+  try{await bootstrap();await route();}
+  catch(e){
+    $('#connection').textContent='未连接';
+    $('#app').textContent=e.message;
+    recovery.failed();
+  }
+}
+startReader();

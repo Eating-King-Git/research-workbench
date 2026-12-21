@@ -1,4 +1,4 @@
-科研工作台 2.0.1 ｜ Research Workbench
+科研工作台 2.0.2 ｜ Research Workbench
 
 请先安装标准版 CPython 3.13（含 venv、pip），完整解压到可写目录。
 Windows 双击“首次安装.cmd”，首次体验选择 2 虚构演示，再双击“启动工作台.cmd”。

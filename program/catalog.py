@@ -1,7 +1,7 @@
 from pathlib import Path
 from markdown_it import MarkdownIt
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
-import hashlib, json, re, time
+import copy, hashlib, json, re, threading, time, uuid
 
 BASE=Path(__file__).resolve().parent
 SURVEY='05_文献阅读/阅读卡'
@@ -15,7 +15,7 @@ def work_id(url):
     return 'paper-'+hashlib.sha256(normalized.encode()).hexdigest()[:20]
 
 class Catalog:
-    def __init__(self,root,store):
+    def __init__(self,root,store, *, allow_pending=False):
         self.root=Path(root).resolve(); self.store=store
         self.meta_path=self.root/'05_文献阅读/文献元数据.json'
         self.fallback=BASE/'data/papers.json'
@@ -24,7 +24,14 @@ class Catalog:
         self.directions={d['id']:d['name'] for d in directions}
         self.md=MarkdownIt('commonmark',{'html':False,'linkify':False}).enable('table')
         self.last_check=0; self.signature=None
-        self.reload()
+        self.lock=threading.RLock()
+        try:
+            self.ensure(force=True)
+        except OSError:
+            # Web requests can return 503 while a writer finishes during startup.
+            # CLI builds and exports still require a complete initial catalog.
+            if not allow_pending:
+                raise
 
     def public_markdown(self, raw):
         # Resolve only relative, public paths. Do not traverse linked directories.
@@ -62,14 +69,41 @@ class Catalog:
             paths.append(str(Path(raw).with_suffix('.md')))
         return sorted({p for raw in paths if (p := self.public_markdown(raw))})
 
-    def ensure(self,force=False):
-        if not force and time.monotonic()-self.last_check<2: return
-        self.last_check=time.monotonic()
-        paths=self.source_paths()+[self.meta_path if self.meta_path.exists() else self.fallback,self.root/'01_工作接续/当前状态.json',self.root/'01_工作接续/实验索引.json']
-        paths += [p for p in [self.root/'topics.json',self.root/'process.json',self.root/'documents.json',self.root/'01_工作接续/研究关联.json'] if p.exists()]
-        sig=tuple((str(p),p.stat().st_mtime_ns,p.stat().st_size) for p in paths)
-        if force or sig!=self.signature:
-            self.reload(); self.signature=sig
+    def source_signature(self):
+        if (self.root/'workbench-space.json').is_file():
+            for name in ('topics.json','documents.json','process.json','05_文献阅读/文献元数据.json'):
+                if not (self.root/name).is_file() or (self.root/name).is_symlink():
+                    raise OSError('资料库登记不完整，暂缓更新目录')
+        paths=self.source_paths()+[self.meta_path if self.meta_path.exists() else self.fallback,
+                                   self.root/'01_工作接续/当前状态.json', self.root/'01_工作接续/实验索引.json']
+        paths += [p for p in [self.root/'topics.json',self.root/'process.json',self.root/'documents.json',
+                              self.root/'01_工作接续/研究关联.json'] if p.exists()]
+        return tuple((str(p), st.st_mtime_ns, st.st_size) for p in paths for st in (p.stat(),))
+
+    def ensure(self,force=False, *, probe=False):
+        with self.lock:
+            if not force and not probe and self.signature is not None and time.monotonic()-self.last_check<2:
+                return
+            self.last_check=float('-inf')
+            try:
+                sig=self.source_signature()
+                if force or sig!=self.signature:
+                    # Build privately. A failed or interrupted read must never publish half a catalog.
+                    candidate=copy.copy(self)
+                    candidate.reload()
+                    if sig!=candidate.source_signature():
+                        raise OSError('资料正在更新，请稍后重试')
+                    candidate.signature=sig
+                    candidate.generation=uuid.uuid4().hex
+                    self.__dict__=candidate.__dict__
+            except (ValueError, KeyError, TypeError, AttributeError, AssertionError) as exc:
+                raise OSError('索引来源暂时无法读取，请检查登记和原件') from exc
+            self.last_check=time.monotonic()
+
+    def view(self):
+        with self.lock:
+            self.ensure(probe=True)
+            return copy.copy(self)
 
     def status_for(self,rel):
         if rel.startswith(SURVEY): return '通用示例','论文卡'
@@ -142,6 +176,7 @@ class Catalog:
         self.indexed_at=time.strftime('%Y-%m-%d %H:%M:%S')
 
     def all_papers(self):
+        if self.signature is None: self.ensure()
         extras=[]
         for r in self.store.all():
             if r['kind']=='paper':

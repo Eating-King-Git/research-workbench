@@ -121,7 +121,7 @@ def verify_desk(root, port, work):
         assert '日本語' in text and 'Synthetic result' not in text
     assert json.loads((project/'.agents/skills/research-flow/binding.json').read_bytes())['site']==str((root/'site').resolve())
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    for asset in ['desk/','desk/design.js','desk/desk.js','desk/desk.css','labels.js']:
+    for asset in ['desk/','desk/design.js','desk/desk.js','desk/desk.css','labels.js','recovery.js']:
         with opener.open(f'http://127.0.0.1:{port}/app/'+asset) as response:
             assert response.status==200 and response.read()
     print('PASS: research desk, EN UI, Japanese AI + English notes, categories, handoff, comparisons, review, AGENTS/Claude/Gemini/Cursor/Skill/chat exports.')
@@ -163,6 +163,14 @@ def verify(archive, keep=None):
                     assert boot['records'] == [] and len(boot['papers']) == 1
                 p, q = ports
                 boot = request(p, '/bootstrap'); token = boot['token']; paper = boot['papers'][0]
+                assert request(p, '/index-status')['index_id'] == boot['index_id']
+                generated = a / 'site/00_阅读入口/snapshot.js'
+                generated.write_bytes(b'truncated')
+                deadline = time.monotonic() + 35
+                while not generated.read_bytes().startswith(b'window.WORKBENCH_SNAPSHOT='):
+                    assert time.monotonic() < deadline, 'No automatic snapshot recovery'
+                    time.sleep(0.5)
+                assert paper['doc_id'].encode() in generated.read_bytes()
                 doc = request(p, '/docs/' + paper['doc_id'])
                 note = request(p, '/records/reading/' + paper['id'], {'data': {'status': '在读',
                        'understanding': '发布验收：公平比较', 'questions': '相同输入为何重要？'},

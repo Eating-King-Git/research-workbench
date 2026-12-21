@@ -64,6 +64,7 @@
   "program/static/global_notes.js",
   "program/static/index.html",
   "program/static/labels.js",
+  "program/static/recovery.js",
   "program/static/research.js",
   "program/static/style.css",
   "program/storage.py",

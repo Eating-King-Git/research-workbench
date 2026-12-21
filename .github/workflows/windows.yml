@@ -42,6 +42,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --check program/static/global_notes.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --check program/static/recovery.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --check program/static/desk/desk.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --check program/static/app.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --check program/static/annotations.js

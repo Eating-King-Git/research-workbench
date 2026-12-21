@@ -22,7 +22,7 @@ function notify(msg){
   clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>n.hidden=true,4500);
 }
 async function api(path,method='GET',body){
-  const r=await fetch('/api/'+path,{method,headers:method==='GET'?{}:{'X-Workbench-Token':boot.token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const r=await fetch('/api/'+path,{method,...(method==='GET'?{signal:AbortSignal.timeout(20000)}:{}),headers:method==='GET'?{}:{'X-Workbench-Token':boot.token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
   if(!r.ok){const e=await r.json();throw Error(e.error||e.detail||r.statusText);}
   return path.endsWith('/agents') ? r.blob() : r.json();
 }
@@ -411,13 +411,18 @@ window.addEventListener('hashchange',()=>{
   if(dirty&&!confirm(t('放弃尚未保存的修改？','Discard unsaved changes?'))){
     history.replaceState(null,'',lastHash||'#desk');return;
   }
-  dirty=false;render();
+  dirty=false;if(data)render();
 });
 document.addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!dirty){e.preventDefault();location.href='/app/#/search';}
 });
-document.addEventListener('visibilitychange',()=>{
- if(!document.hidden&&!dirty&&!$('#drawer').open&&!getSelection()?.toString())
-   api('desk').then(current=>{if(!dirty&&data&&current.revision!==data.revision)return reload().then(render);}).catch(report);
+const recovery=watchWorkbenchIndex({
+  version:()=>boot?.index_id,
+  editing:()=>dirty,
+  retry:startDesk
 });
-reload().then(render).catch(e=>{$('#app').textContent=e.message;});
+async function startDesk(){
+  try{await reload();render();recovery.ready();}
+  catch(e){$('#app').textContent=e.message;recovery.failed();}
+}
+startDesk();

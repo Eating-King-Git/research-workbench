@@ -58,7 +58,43 @@ def require_configured_site(root):
         raise ValueError('目标与本安装配置的资料库不同，请核对 workbench.json 后再发布')
 
 
-def sync(root):
+def file_stamp(path):
+    try:
+        st = path.stat()
+        return st.st_mtime_ns, st.st_size
+    except FileNotFoundError:
+        return None
+
+
+def watch_index(catalog, stop, interval=3):
+    """Repair generated files only in the running installation's configured space."""
+    import desk, logging, publish
+    root = catalog.root
+    pending = checked = None
+    warned = False
+    while not stop.wait(interval):
+        try:
+            if root != site_path() or not (root / MARKER).is_file():
+                continue
+            view = catalog.view()
+            paths = [publish.site_path(root, root / rel, 'Generated index')
+                     for rel in (*REQUIRED, 'recent.html')]
+            paths.append(desk.state_path(root))
+            stamp = (view.generation, tuple(file_stamp(path) for path in paths))
+            # Require two matching observations. A busy writer or broken source is retried.
+            if stamp != checked and stamp == pending:
+                sync(root, automatic=True)
+                checked = stamp
+                warned = False
+            pending = stamp
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, publish.PublishError):
+            pending = None
+            if not warned:
+                logging.warning('索引恢复已暂停，请核对资料来源或等待发布完成。将自动重试。')
+                warned = True
+
+
+def sync(root, *, automatic=False):
     """Rebuild owned navigation from all three indexes; never change topic bodies."""
     import publish
     from catalog import Catalog
@@ -68,12 +104,20 @@ def sync(root):
     if read(root / MARKER).get('schema_version') != 1:
         raise ValueError('不支持的资料库版本')
     with publish.lock_site(root):
-        publish.recover_if_needed(root, root / publish.META)
-        groups = [(label, read(root / filename).get('topics', [])) for label, filename in
+        if automatic:
+            if not (root / '05_文献阅读/文献元数据.json').is_file():
+                raise ValueError('文献登记缺失，保留现有目录')
+            if root != site_path() or (root / publish.META / 'journal.json').exists():
+                raise ValueError('资料库已切换或有未完成的发布')
+        else:
+            publish.recover_if_needed(root, root / publish.META)
+        groups = [(label, read(publish.site_path(root, root / filename, '登记索引'))['topics']) for label, filename in
                   [('研究主题', 'topics.json'), ('过程记录', 'process.json'), ('独立文档', 'documents.json')]]
         for _, items in groups:
             for item in items:
-                publish.validate_target(root, item['target'])
+                rel, _ = publish.validate_target(root, item['target'])
+                if automatic and not (root / rel).is_file():
+                    raise ValueError('登记的原件缺失，保留现有目录')
         blocks, md = [], ['# 近期文档\n']
         for label, items in groups:
             blocks.append('<h2>' + label + '</h2><ul>')
@@ -91,7 +135,8 @@ def sync(root):
                    (root / 'recent.html', recent)]
         for dest, data in outputs:
             publish.site_path(root, dest, '生成入口')
-            put(dest, data)
+            if not automatic or not dest.is_file() or dest.read_bytes() != data.encode('utf-8'):
+                put(dest, data)
         catalog = Catalog(root, EmptyStore())
         snap = catalog.snapshot()
         indexed = {row['path'] for row in snap['docs'].values()}
@@ -100,7 +145,18 @@ def sync(root):
             raise ValueError('登记的正文未进入目录，请核对原件：' + ', '.join(sorted(missing)[:5]))
         import desk
         snap['directions'] = desk.categories(desk.read(root)['profile'], catalog)
-        write_snapshot(publish.site_path(root, root / REQUIRED[-1], '离线目录'), snap)
+        path = publish.site_path(root, root / REQUIRED[-1], '离线目录')
+        if automatic and path.is_file():
+            try:
+                content = path.read_text(encoding='utf-8')
+                prefix = 'window.WORKBENCH_SNAPSHOT='
+                if content.startswith(prefix) and content.endswith(';\n'):
+                    old = json.loads(content[len(prefix):-2])
+                    if isinstance(old, dict) and old.get('indexed_at') and old == dict(snap, indexed_at=old['indexed_at']):
+                        return {'status': 'complete', 'changed': []}
+            except (ValueError, RecursionError):
+                pass  # Invalid generated JavaScript is replaced, never executed.
+        write_snapshot(path, snap)
     return {'status': 'complete', 'skipped': [], 'warnings': [], 'changed': [x[0].relative_to(root).as_posix() for x in outputs]}
 
 

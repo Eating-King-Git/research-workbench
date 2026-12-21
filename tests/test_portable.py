@@ -32,6 +32,57 @@ class PortableTests(unittest.TestCase):
             rc = record.run(['--site', str(self.site), '--input', str(manifest), '--document'])
         return rc, json.loads(out.getvalue())
 
+    def watch(self, site, checks=4):
+        from catalog import Catalog
+        from unittest.mock import Mock
+        stop = Mock()
+        stop.wait.side_effect = [False] * checks + [True]
+        with patch.object(space, 'site_path', return_value=site):
+            space.watch_index(Catalog(self.site, Mock()), stop, interval=0)
+
+    def test_generated_files_recover_only_in_configured_space(self):
+        self.publish('# Synthetic content')
+        path = self.site / space.REQUIRED[-1]
+        saved = path.read_bytes()
+        source = self.site / '02_个人科研梳理/比较.md'
+        original = source.read_bytes()
+        path.write_bytes(b'invalid')
+        self.watch(self.base / 'different')
+        self.watch(self.site, checks=1)
+        self.assertEqual(path.read_bytes(), b'invalid')
+        self.watch(self.site)
+        self.assertIn(b'Synthetic content', path.read_bytes())
+        stamp = path.stat().st_mtime_ns
+        self.watch(self.site)
+        self.assertEqual(stamp, path.stat().st_mtime_ns)
+        self.assertEqual(original, source.read_bytes())
+        path.unlink()
+        (self.site / space.REQUIRED[0]).unlink()
+        self.watch(self.site)
+        self.assertTrue(all((self.site / rel).is_file() for rel in space.REQUIRED))
+        source.write_text('# Replacement body', encoding='utf-8')
+        path.write_bytes(saved)
+        self.watch(self.site)
+        self.assertIn(b'Replacement body', path.read_bytes())
+        self.assertEqual(source.read_text(encoding='utf-8'), '# Replacement body')
+
+    def test_automatic_repair_preserves_journal_and_missing_sources(self):
+        self.publish('# Original body')
+        snapshot = self.site / space.REQUIRED[-1]
+        before = snapshot.read_bytes()
+        source = self.site / '02_个人科研梳理/比较.md'
+        source.write_text('# Pending edit', encoding='utf-8')
+        journal = self.site / '.publish/journal.json'
+        journal.write_bytes(b'pending')
+        self.watch(self.site)
+        self.assertEqual(snapshot.read_bytes(), before)
+        self.assertEqual(journal.read_bytes(), b'pending')
+        journal.unlink()
+        source.unlink()
+        self.watch(self.site)
+        self.assertEqual(snapshot.read_bytes(), before)
+        self.assertFalse(source.exists())
+
     def test_nested_publications_and_reindex(self):
         paths = ['03_证据归档/sample/notes.md', '05_文献阅读/subgroup/card.md']
         for i, target in enumerate(paths):

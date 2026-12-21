@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import shutil, sys, unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +44,58 @@ class ApiTests(unittest.TestCase):
         response = self.client.put('/api/annotations/ann-test', json=body, headers=self.headers)
         self.assertEqual(response.status_code, 200)
         return response.json()
+
+    def test_interrupted_rebuild_retries_without_publishing_partial_catalog(self):
+        catalog = self.app.state.catalog
+        old = catalog.docs
+        path = self.site / self.doc['path']
+        path.write_text('# Recovered document', encoding='utf-8')
+
+        def interrupted(candidate):
+            candidate.docs = {}
+            raise OSError('interrupted')
+
+        with patch.object(type(catalog), 'reload', interrupted):
+            self.assertEqual(self.client.get('/api/index-status').status_code, 503)
+        self.assertIs(catalog.docs, old)
+        status = self.client.get('/api/index-status')
+        self.assertEqual(status.headers['cache-control'], 'no-store')
+        self.assertEqual(set(status.json()), {'index_id'})
+        self.assertNotEqual(status.json()['index_id'], self.boot['index_id'])
+        current = self.client.get('/api/bootstrap').json()
+        self.assertEqual(status.json()['index_id'], current['index_id'])
+        entry = next(d for d in current['docs'] if d['id'] == self.doc['id'])
+        restored = self.client.get('/api/docs/' + self.doc['id']).json()
+        self.assertEqual(restored['title'], 'Recovered document')
+        self.assertEqual(restored['source_hash'], entry['source_hash'])
+        self.assertEqual(restored['path'], self.doc['path'])
+
+    def test_invalid_index_at_startup_recovers_without_restart(self):
+        index = self.site / 'documents.json'
+        index.write_bytes(b'{')
+        app = create_app(self.site, test_mode=True)
+        with TestClient(app) as client:
+            self.assertEqual(client.get('/api/bootstrap').status_code, 503)
+            index.write_bytes(b'{"topics":[]}')
+            self.assertEqual(client.get('/api/bootstrap').status_code, 200)
+            self.assertEqual(client.get('/api/docs/' + self.doc['id']).json(), self.doc)
+
+    def test_source_moves_during_rebuild(self):
+        catalog = self.app.state.catalog
+        before = catalog.view()
+        path = self.site / self.doc['path']
+        original = type(catalog).reload
+
+        def changing(candidate):
+            original(candidate)
+            path.write_text('# Stable replacement', encoding='utf-8')
+
+        with patch.object(type(catalog), 'reload', changing):
+            with self.assertRaises(OSError):
+                catalog.ensure(force=True)
+        self.assertEqual(catalog.generation, before.generation)
+        self.assertEqual(catalog.view().docs[self.doc['id']]['title'], 'Stable replacement')
+        self.assertEqual(before.docs[self.doc['id']], self.doc)
 
     def test_fictional_catalog_and_search(self):
         self.assertEqual(self.boot['records'], [])

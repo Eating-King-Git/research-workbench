@@ -8,7 +8,7 @@ from catalog import Catalog, work_id
 from annotations import install_annotations
 from global_notes import install_global_notes
 from reading_pages import readable_response
-import argparse, json, os, secrets, time, uuid
+import argparse, hashlib, json, os, secrets, threading, time, uuid
 
 BASE=Path(__file__).resolve().parent
 import sys
@@ -20,7 +20,7 @@ VERSION=(BASE.parent/'VERSION.txt').read_text(encoding='utf-8').strip()
 def create_app(site_root,data_root=None,test_mode=False):
     root=Path(site_root).resolve()
     store=Store(data_root or root/'07_个人记录')
-    catalog=Catalog(root,store)
+    catalog=Catalog(root,store,allow_pending=True)
     token=secrets.token_urlsafe(32)
     previews={}
     app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
@@ -98,15 +98,24 @@ def create_app(site_root,data_root=None,test_mode=False):
     def guide():
         return {'text':(BASE.parent/'docs/科研使用经验.md').read_text(encoding='utf8')}
 
+    def index_id(current, view):
+        # A new process also gets a new generation, even if all filenames stayed the same.
+        digest=hashlib.sha256(json.dumps(view, sort_keys=True).encode()).hexdigest()
+        return current.generation + '-' + digest
+
+    @app.get('/api/index-status')
+    def index_status():
+        return {'index_id': index_id(catalog.view(), desk.snapshot(root))}
+
     @app.get('/api/bootstrap')
     def bootstrap():
-        catalog.ensure()
+        current=catalog.view()
         records=store.all()
         view=desk.snapshot(root)
         profile=view['profile']
-        graph=catalog.research()
+        graph=current.research()
         entries=[]
-        by_path={d['path']:d['id'] for d in catalog.docs.values()}
+        by_path={d['path']:d['id'] for d in current.docs.values()}
         for c in view['cards']:
             if c['kind']!='experiment':continue
             path=c['source']
@@ -120,16 +129,16 @@ def create_app(site_root,data_root=None,test_mode=False):
                 if c['id'] not in refs: refs.append(c['id'])
         keys={e['id'] for e in entries}
         graph['experiments']=entries+[e for e in graph['experiments'] if e['id'] not in keys and not(e.get('historical') and e['id'][7:] in keys)]
-        activities=entries+[e for e in catalog.activities if str(e['id']) not in keys]
-        papers=catalog.all_papers()
-        directions=desk.categories(profile,catalog)
-        return {'ui':profile['ui'],'token':token,'version':VERSION,'test_mode':test_mode,'papers':papers,'state':catalog.state,'activities':activities,'directions':directions,'indexed_at':catalog.indexed_at,'document_count':len(catalog.docs),'records':records,'research':graph,'docs':[{k:d[k] for k in ['id','title','path','status','kind','updated','paper_id']} for d in catalog.docs.values()]}
+        activities=entries+[e for e in current.activities if str(e['id']) not in keys]
+        papers=current.all_papers()
+        directions=desk.categories(profile,current)
+        return {'index_id':index_id(current,view),'ui':profile['ui'],'token':token,'version':VERSION,'test_mode':test_mode,'papers':papers,'state':current.state,'activities':activities,'directions':directions,'indexed_at':current.indexed_at,'document_count':len(current.docs),'records':records,'research':graph,'docs':[{k:d[k] for k in ['id','title','path','status','kind','updated','paper_id','source_hash']} for d in current.docs.values()]}
 
     @app.get('/api/docs/{key}')
     def get_doc(key):
-        catalog.ensure()
-        if key not in catalog.docs: raise HTTPException(404,'未找到资料')
-        return catalog.docs[key]
+        current=catalog.view()
+        if key not in current.docs: raise HTTPException(404,'未找到资料')
+        return current.docs[key]
 
     @app.get('/api/search')
     def search(q:str='',scope:str='curated'):
@@ -236,4 +245,12 @@ if __name__=='__main__':
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=args.port,access_log=False))
     app.state.server=server
-    server.run()
+    import space
+    stop=threading.Event()
+    worker=threading.Thread(target=space.watch_index, args=(app.state.catalog,stop), daemon=True)
+    worker.start()
+    try:
+        server.run()
+    finally:
+        stop.set()
+        worker.join()
